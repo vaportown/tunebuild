@@ -41,15 +41,19 @@ The same sheet and seed give the same notes. [Read the sheet reference](docs/she
 ## Put a voice in the scene
 
 ```js
-import {createVoices} from 'https://tune.build/sdk/v0/voice.js'
+import {createVoices, planSong} from 'https://tune.build/sdk/v0/voice.js'
 
 const voices = await createVoices(audioContext)
-const take = voices.speak('Over here.', {destination: pannerNode, voice: {breath: .5}})
-take.set({roughness: .4}) // while it talks
+const phrase = await voices.prepare('Over here.', {voice: {breath: .5}})
+const take = phrase.play({destination: pannerNode})
 take.phone()              // {symbol, open, round} for a mouth, or null in a pause
 
-voices.sing('@76 F4:1.5 si G4:.5 - F4 lent D4:3 night', {destination: pannerNode})
+const song = await voices.prepare(planSong('@76 F4:1.5 si G4:.5 - F4 lent D4:3 night'))
+await take.ended
+song.play({destination: pannerNode})
 ```
+
+Prepare clips up to 30 seconds long. Call `play` again to reuse the audio. For a choir, give each part the same `when` in context seconds. Pass an `AbortSignal` as `signal` to cancel preparation. Calling `take.set` switches to the live model for the rest of the clip. Use `speak`, `sing`, or `choir` for live synthesis from the start.
 
 [The spatial example](examples/spatial.js) places a speaker with a `PannerNode` and moves its mouth. The voice speaks English. It is an experiment, and [some words are hard to make out](https://github.com/vaportown/voxel#compare-with-kokoro).
 
@@ -59,11 +63,11 @@ Clone this repository, run `npm ci` and `npm run build`, and then:
 
 ```js
 import {writeFileSync} from 'node:fs'
-import {planSpeech} from 'tunebuild/voice'
+import {planEnglish} from 'tunebuild/voice'
 import {renderLine} from 'tunebuild/voice/render'
 import {encodeWav} from 'tunebuild/render'
 
-const samples = renderLine(planSpeech('Over here.').line)
+const samples = renderLine((await planEnglish('Over here.')).line)
 writeFileSync('line.wav', encodeWav(samples, samples, 24000))
 ```
 
@@ -79,7 +83,7 @@ npm run test:browser # needs Chromium and WebKit from Playwright 1.65.1
 
 The browser test compares the voice in a page with the same line rendered offline, at 24, 44.1, and 48 kHz.
 
-Scores and synthesis come from [Vapor Music](https://github.com/vaportown/vapor-music) 2.17.0. The voice is [Voxel](https://github.com/vaportown/voxel), copied without changes into `vendor/voxel` by `node tools/vendor-voxel.mjs`.
+Scores and synthesis come from [Vapor Music](https://github.com/vaportown/vapor-music) 2.17.0. The English runtime in `vendor/voxel` combines [Voxel](https://github.com/vaportown/voxel) with extra pronunciations from CMUdict. `REVISION` identifies the upstream source.
 
 ## License
 

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {Resampler} from '../src/resample.mjs';
-import {planSpeech, planSong, mouthTimeline} from '../src/voice.mjs';
+import {planEnglish, planSpeech, planSong, mouthTimeline} from '../src/voice.mjs';
+import {renderSpeech} from '../vendor/voxel/cpu-speech.mjs';
+import {renderSinging} from '../vendor/voxel/singing.mjs';
 import {renderLine} from '../src/voice-render.mjs';
 
 function run(input, from, to, block = 128) {
@@ -47,4 +49,14 @@ test('dist files say which license they carry', () => {
     if (name.startsWith('voice')) assert.match(head, /Voxel [0-9a-f]{12}, FSL-1\.1-MIT/, name);
     else { assert.match(head, /MIT/, name); assert.doesNotMatch(head, /FSL/, name); assert.doesNotMatch(text, /Learned spectrum|Contacts requires a speech score/, name); }
   }
+});
+
+test('the planner resolves unfamiliar words and keeps the same score for playback', async () => {
+  const text = 'Splash the sparkling water.';
+  const planned = await planEnglish(text);
+  assert.deepEqual(planned.guesses, []);
+  assert.ok(planSpeech(text).guesses.length > 0);
+  assert.deepEqual(renderLine(planned.line), renderSpeech(planned.line));
+  const song = planSong('@120 C4 light E4 home').line;
+  assert.deepEqual(renderLine(song), renderSinging(song));
 });

@@ -10,7 +10,8 @@ export async function greet(position, mouth) {
   })
   panner.connect(context.destination)
 
-  const take = voices.speak('Over here, by the harbor.', {destination: panner})
+  const phrase = await voices.prepare('Over here, by the harbor.')
+  const take = phrase.play({destination: panner})
   const frame = () => {
     const phone = take.phone()          // null in a pause
     mouth.open = phone ? phone.open : 0 // 0 closed, 1 wide

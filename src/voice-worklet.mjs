@@ -7,18 +7,32 @@ import {Resampler} from './resample.mjs';
 const source = 24000;
 
 class TuneVoice extends AudioWorkletProcessor {
-  constructor({processorOptions: {line, voice, models, blend, when}}) {
+  constructor({processorOptions: {line, voice, pcm, models, blend, when}}) {
     super();
     this.when = when ?? 0;
     // Two models share one score and one clock. Moving between them is a
     // crossfade, so the same word can be compared halfway through.
     this.voices = models.map(model => createVoice(line, voice, model));
-    this.streams = this.voices.map(item => new Resampler(block => item.read(block), source, sampleRate));
+    // The streamed model shares the prepared clip's score and clock. Keep
+    // it in step so a live edit can take over without restarting a syllable.
+    let offset = 0, mix = 1;
+    this.streams = this.voices.map((item, i) => new Resampler(block => {
+      const n = item.read(block);
+      if (!i && pcm) {
+        for (let j = 0; j < n; j++) {
+          if (this.edited) mix = Math.max(0, mix - 1 / (.015 * source));
+          const sample = pcm[offset++];
+          block[j] = mix * sample + (1 - mix) * block[j];
+        }
+        if (!mix || offset >= pcm.length) pcm = null;
+      }
+      return n;
+    }, source, sampleRate));
     this.other = new Float32Array(128);
     this.blend = this.target = blend;
     this.port.onmessage = ({data}) => {
       if (data.stop) this.stopping = true;
-      if (data.voice) for (const item of this.voices) item.set(data.voice);
+      if (data.voice) { this.edited = true; for (const item of this.voices) item.set(data.voice); }
       if (data.blend !== undefined) this.target = data.blend;
     };
     this.fade = 1;

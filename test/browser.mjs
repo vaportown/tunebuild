@@ -18,12 +18,15 @@ try {
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(page0);
-  for (const rate of [24000, 44100, 48000]) {
-    const result = await page.evaluate(async ({sdk, rate}) => {
-      const {createVoices, planSpeech} = await import(sdk + '/voice.js'), {renderLine} = await import(sdk + '/voice-render.js');
-      const {line} = planSpeech('Over here, by the harbor.'), dry = renderLine(line, {model: 'speech'});
+  for (const [rate, mode] of [[24000, 'speech'], [44100, 'speech'], [48000, 'speech'], [48000, 'song'], [24000, 'live']]) {
+    const result = await page.evaluate(async ({sdk, rate, mode}) => {
+      const {createVoices, planEnglish, planSong} = await import(sdk + '/voice.js'), {renderLine} = await import(sdk + '/voice-render.js');
+      const score = mode === 'song' ? planSong('@120 C4 light D4 home') : await planEnglish('Splash the sparkling water.');
+      if (score.guesses.length) throw Error('Missing extended pronunciations.');
+      const dry = renderLine(score.line, mode === 'live' ? {model: 'speech'} : {});
       const context = new OfflineAudioContext(1, Math.ceil(rate * (dry.length / 24000 + .3)), rate);
-      const take = (await createVoices(context)).play(line, {model: 'speech'});
+      const voices = await createVoices(context);
+      const take = mode === 'live' ? voices.play(score.line, {model: 'speech'}) : (await voices.prepare(score)).play({compare: 'physical'});
       const wet = (await context.startRendering()).getChannelData(0);
       // Read the output back at the times of the reference samples.
       const at = t => { const x = t * rate, i = Math.floor(x); return wet[i] + ((wet[i + 1] ?? 0) - wet[i]) * (x - i); };
@@ -35,8 +38,8 @@ try {
         if (match > best.match) best = {match, lag, level: Math.sqrt(bb / aa)};
       }
       return best;
-    }, {sdk, rate});
-    console.log(`${kind} ${rate} Hz: match ${result.match.toFixed(4)}, level ${result.level.toFixed(3)}, late by ${(result.lag / 24).toFixed(2)} ms`);
+    }, {sdk, rate, mode});
+    console.log(`${kind} ${mode} ${rate} Hz: match ${result.match.toFixed(4)}, level ${result.level.toFixed(3)}, late by ${(result.lag / 24).toFixed(2)} ms`);
     assert.ok(result.match > .97 && Math.abs(result.level - 1) < .05 && Math.abs(result.lag) <= 1);
   }
   // Both one-file builds, with a press, the way a chat answer would use them.
@@ -50,7 +53,12 @@ try {
       const player = tunebuild.createPlayer({loop: true}), {score} = tunebuild.compileSheet(sheet, {seed: 2});
       await player.play(score);
       const cue = await player.edit(tunebuild.compileSheet(sheet, {seed: 3}).score);
-      const context = new AudioContext(), take = (await tunevoice.createVoices(context)).speak('Ready.');
+      const context = new AudioContext(), voices = await tunevoice.createVoices(context);
+      const controller = new AbortController();
+      const cancelled = voices.prepare('Cancel this.', {signal: controller.signal});
+      controller.abort();
+      if ((await cancelled.catch(e => e.name)) !== 'AbortError') throw Error('Preparation was not cancelled.');
+      const take = (await voices.prepare('Ready.')).play();
       await new Promise(r => setTimeout(r, 450));
       const phone = take.phone();
       const ipa = text => JSON.stringify(tunevoice.planSpeech(text).line);

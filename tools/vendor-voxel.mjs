@@ -1,30 +1,20 @@
 // SPDX-License-Identifier: MIT
-// Copy the Voxel runtime from a commit of a local clone, byte for byte.
-//   node tools/vendor-voxel.mjs ../voxel [commit]
-import {execFileSync} from 'node:child_process';
-import {mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
-import {posix} from 'node:path';
+// Update the English runtime, including the supplemental dictionary and its notice.
+//   node tools/vendor-voxel.mjs path/to/runtime
+import {cpSync, existsSync, readFileSync, rmSync} from 'node:fs';
+import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
-const [clone, wanted = 'origin/main'] = process.argv.slice(2);
-if (!clone) throw Error('Pass the path of a Voxel clone.');
-const git = (...args) => execFileSync('git', ['-C', clone, ...args], {encoding: 'utf8', maxBuffer: 1 << 26});
-const commit = git('rev-parse', '--verify', wanted + '^{commit}').trim();
-const out = new URL('../vendor/voxel/', import.meta.url);
-
-// Start from the modules the adapter and the listening test import, and follow their imports.
-const queue = ['speech.mjs', 'score.mjs', 'plan.mjs', 'singer.mjs', 'voice.mjs', 'retime.mjs', 'listen.mjs'];
-const files = new Map();
-while (queue.length) {
-  const name = queue.pop();
-  if (files.has(name)) continue;
-  const text = git('show', commit + ':' + name);
-  files.set(name, text);
-  for (const [, spec] of text.matchAll(/(?:from|import)\s*["'](\.[^"']+)["']/g))
-    queue.push(posix.normalize(posix.join(posix.dirname(name), spec)));
-}
-for (const name of ['LICENSE', 'listen.html']) files.set(name, git('show', commit + ':' + name));
-mkdirSync(out, {recursive: true});
-for (const old of readdirSync(out)) rmSync(new URL(old, out));
-for (const [name, text] of files) writeFileSync(new URL(name, out), text);
-writeFileSync(new URL('REVISION', out), commit + '\n');
-console.log(`${files.size} files from vaportown/voxel ${commit.slice(0, 12)}`);
+const source = process.argv[2] && resolve(process.argv[2]);
+const target = fileURLToPath(new URL('../vendor/voxel/', import.meta.url));
+if (!source || source + '/' === target) throw Error('Pass a separate directory with the English runtime.');
+const files = [
+  'REVISION', 'LICENSE', 'cmudict-LICENSE', 'live-english.mjs', 'lexicon.mjs',
+  'finish.mjs', 'speech.mjs', 'voice.mjs', 'cpu-speech.mjs', 'singing.mjs', 'listen.html', 'listen.mjs',
+];
+for (const name of files) if (!existsSync(join(source, name))) throw Error('Missing ' + name);
+const commit = readFileSync(join(source, 'REVISION'), 'utf8').trim();
+if (!/^[0-9a-f]{40}$/.test(commit)) throw Error('Expected an upstream Voxel revision.');
+rmSync(target, {recursive: true, force: true});
+cpSync(source, target, {recursive: true, filter: file => file === source || /\.(mjs|html)$|\/(?:REVISION|cpu|LICENSE|cmudict-LICENSE)$/.test(file)});
+console.log('Copied the English runtime based on Voxel ' + commit.slice(0, 12));

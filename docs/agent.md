@@ -30,6 +30,7 @@ sax trumpet choir saw square supersaw sub fingerbass kit brushes k808 k909.
 Voice, from a click or a key press:
 const context = new AudioContext()
 const voices = await tunevoice.createVoices(context)
-const take = voices.speak('Over here.', {destination: context.destination})
+const phrase = await voices.prepare('Over here.')
+const take = phrase.play({destination: context.destination})
 take.phone() gives {open, round} from 0 to 1 for a mouth, or null in a pause.
 Use a PannerNode as the destination to place a speaker in the scene.

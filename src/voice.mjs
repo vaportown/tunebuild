@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The adapter is MIT. The voice it imports is FSL-1.1-MIT. See LICENSE.md.
+import {planEnglish as english} from '../vendor/voxel/live-english.mjs';
+import {renderer} from './voice-prepare.mjs';
 import {speech} from '../vendor/voxel/speech.mjs';
 import {parseScore} from '../vendor/voxel/score.mjs';
 import {plan, vowel} from '../vendor/voxel/plan.mjs';
@@ -16,6 +18,11 @@ const engines = new WeakMap();
 /** Plan English text. Returns {line, guesses}, where guesses lists words read from spelling alone. */
 export function planSpeech(text, {seconds, weights, ...options} = {}) {
   const result = speech(text, options);
+  return seconds || weights ? {...result, line: retime(result.line, seconds, {weights})} : result;
+}
+/** Resolve English pronunciations before retiming the score. */
+export async function planEnglish(text, {seconds, weights, ...options} = {}) {
+  const result = await english(text, options);
   return seconds || weights ? {...result, line: retime(result.line, seconds, {weights})} : result;
 }
 /** Plan a sung line, such as `@76 F4:1.5 si G4:.5 - F4 lent D4:3 night`. */
@@ -49,7 +56,7 @@ export const models = Object.freeze(Object.keys(modelFor));
 /**
  * Prepare a context for voices. Any sample rate works. Call it once per context.
  *   const voices = await createVoices(context);
- *   const take = voices.speak('Over here.', {destination: panner});
+ *   const take = (await voices.prepare('Over here.')).play({destination: panner});
  */
 export function createVoices(context) {
   if (!engines.has(context)) {
@@ -61,7 +68,8 @@ export function createVoices(context) {
 }
 
 function build(context) {
-  function start({line, guesses}, {destination = context.destination, voice = {}, model, compare, blend = 0, when} = {}) {
+  const render = renderer();
+  function start({line, guesses}, {destination = context.destination, voice = {}, model, compare, blend = 0, when} = {}, pcm) {
     const spoken = line.some(row => row.length === 4);
     const names = [model ?? (spoken ? 'speech' : 'physical'), ...(compare ? [compare] : [])];
     for (const name of names) {
@@ -72,7 +80,7 @@ function build(context) {
     const timeline = mouthTimeline(line);
     const node = new AudioWorkletNode(context, 'tune-voice', {
       numberOfInputs: 0, outputChannelCount: [1],
-      processorOptions: {line, voice, models: names.map(name => modelFor[name]), blend, when: begin}
+      processorOptions: {line, voice, pcm, models: names.map(name => modelFor[name]), blend, when: begin}
     });
     node.connect(destination);
     let done, over = false;
@@ -103,6 +111,20 @@ function build(context) {
   }
   return {
     context,
+    /** Use a worker for speech or singing. Schedule the result once every part is ready. */
+    async prepare(input, {voice = {}, speech, signal} = {}) {
+      signal?.throwIfAborted();
+      const score = typeof input === 'string' ? await planEnglish(input, speech) : structuredClone(input);
+      const {line} = score;
+      const model = line.some(row => row.length === 4) ? 'speech' : 'singing';
+      const settings = {...voice};
+      const pcm = await render({line, voice: settings}, signal);
+      return {
+        ...mouthTimeline(line), guesses: score.guesses,
+        play: ({compare, destination, when, blend} = {}) =>
+          start(score, {model, voice: settings, when, destination, compare, blend}, pcm)
+      };
+    },
     speak: (text, {speech: options, ...rest} = {}) => start(planSpeech(text, options), rest),
     sing: (score, {song: options, ...rest} = {}) => start(planSong(score, options), rest),
     play: (line, options) => start({line, guesses: []}, options),

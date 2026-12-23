@@ -9,7 +9,8 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   const player = createPlayer({loop: true});
   if (!problems.length) await player.edit(score, {bar: 5});
   const tempo: number = parseTrack(score).tempo;
-  const take = (await createVoices(context)).speak('Hi.', {voice: {...presets.low, breath: tempo / 200}});
+  const phrase = await (await createVoices(context)).prepare('Hi.', {voice: {...presets.low, breath: tempo / 200}});
+  const take = phrase.play({when: context.currentTime + .1});
   const open: number = take.phone()?.open ?? 0;
   const samples: Float32Array = renderLine(planSpeech('Hi.').line);
   // @ts-expect-error a model that does not exist

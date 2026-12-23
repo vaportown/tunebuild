@@ -7,9 +7,14 @@ const inline = typeof __INLINE__ === 'undefined' ? null : __INLINE__;
 const blob = (text) => URL.createObjectURL(new Blob([text], {type: 'text/javascript'}));
 
 export function startWorker(name, base) {
-  if (inline?.[name]) return new Worker(blob(inline[name]));
+  if (inline?.[name]) return fromBlob(inline[name]);
   const url = new URL(name + '.js', base);
   const same = url.origin === globalThis.location?.origin;
-  return new Worker(same ? url : blob(`import ${JSON.stringify(url.href)};`), {type: 'module'});
+  return same ? new Worker(url, {type: 'module'}) : fromBlob(`import ${JSON.stringify(url.href)};`, {type: 'module'});
+}
+function fromBlob(source, options) {
+  const url = blob(source);
+  try { return new Worker(url, options); }
+  finally { URL.revokeObjectURL(url); }
 }
 export const moduleURL = (name, base) => inline?.[name] ? blob(inline[name]) : new URL(name + '.js', base).href;

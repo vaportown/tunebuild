@@ -1,0 +1,13 @@
+import english from "./english-speech.mjs";
+import { createSpeechRenderer } from "./speech-engine.mjs";
+
+const render = createSpeechRenderer(english);
+
+import { finish } from './finish.mjs';
+import { plan } from './plan.mjs';
+
+export function renderSpeech(line, voice, preset = 'sm2') {
+  const pcm = render(line, voice, preset);
+  if (preset === 'sm2') finish(pcm, plan(line, voice?.lead));
+  return pcm;
+}

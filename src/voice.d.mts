@@ -48,8 +48,13 @@ export interface Take {
   blend(value: number): void;
   stop(): Promise<void>;
 }
+export interface Prepared extends Pick<Take, 'phones' | 'seconds' | 'guesses'> {
+  play(options?: Pick<PlayOptions, 'destination' | 'compare' | 'blend' | 'when'>): Take;
+}
 export interface Voices {
   readonly context: BaseAudioContext;
+  /** Prepare English or a planned score in a worker before scheduling playback. */
+  prepare(input: string | Planned, options?: {voice?: Voice; speech?: SpeechOptions; signal?: AbortSignal}): Promise<Prepared>;
   speak(text: string, options?: PlayOptions & {speech?: SpeechOptions}): Take;
   sing(score: string, options?: PlayOptions & {song?: object}): Take;
   play(line: Line, options?: PlayOptions): Take;
@@ -58,6 +63,7 @@ export interface Voices {
 }
 /** Prepare a context for voices. Any sample rate works. */
 export function createVoices(context: BaseAudioContext): Promise<Voices>;
+export function planEnglish(text: string, options?: SpeechOptions): Promise<Planned>;
 export function planSpeech(text: string, options?: SpeechOptions): Planned;
 export function planSong(score: string, options?: object): Planned;
 export function mouthTimeline(line: Line): {seconds: number; phones: Phone[]};
