@@ -1,0 +1,70 @@
+// Load the built SDK from another origin and measure the sound it makes.
+//   node test/browser.mjs [chromium|webkit]
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFileSync, existsSync} from 'node:fs';
+import * as playwright from 'playwright-core';
+
+const kind = process.argv[2] ?? 'chromium', dist = new URL('../dist/', import.meta.url);
+const listen = handler => new Promise(resolve => { const s = createServer(handler).listen(0, '127.0.0.1', () => resolve([s, 'http://127.0.0.1:' + s.address().port])); });
+const [cdn, sdk] = await listen((req, res) => {
+  const file = new URL('.' + req.url, dist);
+  if (!existsSync(file) || req.url === '/') return res.writeHead(404).end();
+  res.writeHead(200, {'content-type': 'text/javascript', 'access-control-allow-origin': '*'}).end(readFileSync(file));
+});
+const [site, page0] = await listen((req, res) => res.writeHead(200, {'content-type': 'text/html'}).end('<!doctype html><button id=go>go</button>'));
+const browser = await playwright[kind].launch({args: kind === 'chromium' ? ['--mute-audio'] : []});
+try {
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(page0);
+  for (const rate of [24000, 44100, 48000]) {
+    const result = await page.evaluate(async ({sdk, rate}) => {
+      const {createVoices, planSpeech} = await import(sdk + '/voice.js'), {renderLine} = await import(sdk + '/voice-render.js');
+      const {line} = planSpeech('Over here, by the harbor.'), dry = renderLine(line, {model: 'speech'});
+      const context = new OfflineAudioContext(1, Math.ceil(rate * (dry.length / 24000 + .3)), rate);
+      const take = (await createVoices(context)).play(line, {model: 'speech'});
+      const wet = (await context.startRendering()).getChannelData(0);
+      // Read the output back at the times of the reference samples.
+      const at = t => { const x = t * rate, i = Math.floor(x); return wet[i] + ((wet[i + 1] ?? 0) - wet[i]) * (x - i); };
+      let best = {match: -1};
+      for (let lag = -140; lag <= 140; lag++) {
+        let ab = 0, aa = 0, bb = 0;
+        for (let i = 2400; i < dry.length - 2400; i += 5) { const a = dry[i], b = at(take.startsAt + (i + lag) / 24000); ab += a * b; aa += a * a; bb += b * b; }
+        const match = ab / Math.sqrt(aa * bb);
+        if (match > best.match) best = {match, lag, level: Math.sqrt(bb / aa)};
+      }
+      return best;
+    }, {sdk, rate});
+    console.log(`${kind} ${rate} Hz: match ${result.match.toFixed(4)}, level ${result.level.toFixed(3)}, late by ${(result.lag / 24).toFixed(2)} ms`);
+    assert.ok(result.match > .97 && Math.abs(result.level - 1) < .05 && Math.abs(result.lag) <= 1);
+  }
+  // Both one-file builds, with a press, the way a chat answer would use them.
+  // This page names no character set, like many that a chat model writes.
+  await page.addScriptTag({url: sdk + '/tunebuild.global.js'});
+  await page.addScriptTag({url: sdk + '/voice.global.js'});
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => { document.getElementById('go').onclick = async () => {
+    try {
+      const sheet = 'Test\nchiptune 140 C\nd:chipkit b:sub l:square\nverse 4 6 dbl\nchorus 4 9 dbl';
+      const player = tunebuild.createPlayer({loop: true}), {score} = tunebuild.compileSheet(sheet, {seed: 2});
+      await player.play(score);
+      const cue = await player.edit(tunebuild.compileSheet(sheet, {seed: 3}).score);
+      const context = new AudioContext(), take = (await tunevoice.createVoices(context)).speak('Ready.');
+      await new Promise(r => setTimeout(r, 450));
+      const phone = take.phone();
+      const ipa = text => JSON.stringify(tunevoice.planSpeech(text).line);
+      await take.ended;
+      window.result = {revision: cue.revision, playing: player.playing, phone: phone?.symbol, ended: !take.playing, ipa: ipa('/ˈtʃɜ˞tʃ/')};
+      player.dispose();
+    } catch (error) { window.result = {error: error.message}; }
+  }; });
+  await page.click('#go');
+  await page.waitForFunction(() => window.result, null, {timeout: 45000});
+  const result = await page.evaluate(() => window.result);
+  const {planSpeech} = await import('../src/voice.mjs');
+  assert.equal(result.ipa, JSON.stringify(planSpeech('/ˈtʃɜ˞tʃ/').line), 'IPA survives a page with no character set');
+  console.log(kind, JSON.stringify(result).slice(0, 200));
+  assert.ok(result.playing && result.ended && result.phone && result.revision === 2, JSON.stringify(result));
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); cdn.close(); site.close(); }

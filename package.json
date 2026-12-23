@@ -1,0 +1,65 @@
+{
+  "name": "tunebuild",
+  "version": "0.1.0",
+  "description": "Songs and voices for web apps and games: a one-page song sheet, a synthesizer, and a CPU voice that speaks and sings. No samples.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.d.mts",
+      "import": "./dist/tunebuild.js"
+    },
+    "./player": {
+      "types": "./src/index.d.mts",
+      "import": "./dist/player.js"
+    },
+    "./sheet": {
+      "types": "./src/index.d.mts",
+      "import": "./dist/sheet.js"
+    },
+    "./render": {
+      "types": "./src/render.d.mts",
+      "import": "./dist/render.js"
+    },
+    "./voice": {
+      "types": "./src/voice.d.mts",
+      "import": "./dist/voice.js"
+    },
+    "./voice/render": {
+      "types": "./src/voice-render.d.mts",
+      "import": "./dist/voice-render.js"
+    },
+    "./music-worker": "./dist/music-worker.js",
+    "./voice-worklet": "./dist/voice-worklet.js"
+  },
+  "files": [
+    "dist/",
+    "src/",
+    "vendor/",
+    "docs/",
+    "examples/",
+    "LICENSE.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "reference": "node tools/reference.mjs",
+    "typecheck": "tsc -p test/types",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node test/browser.mjs chromium && node test/browser.mjs webkit"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3",
+    "vapor-music": "https://github.com/vaportown/vapor-music/releases/download/v2.17.0/vapor-music-2.17.0.tgz"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vaportown/tunebuild.git"
+  },
+  "homepage": "https://tune.build/sdk"
+}

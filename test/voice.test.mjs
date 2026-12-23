@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {Resampler} from '../src/resample.mjs';
+import {planSpeech, planSong, mouthTimeline} from '../src/voice.mjs';
+import {renderLine} from '../src/voice-render.mjs';
+
+function run(input, from, to, block = 128) {
+  let at = 0;
+  const r = new Resampler(out => { const n = Math.min(out.length, input.length - at); out.set(input.subarray(at, at + n)); at += n; return n; }, from, to);
+  const out = [];
+  for (let alive = true, i = 0; alive && i < 1e5; i++) { const b = new Float32Array(block); alive = r.pull(b); out.push(...b); }
+  return Float32Array.from(out);
+}
+for (const to of [24000, 44100, 48000, 96000]) test(`a 1 kHz tone keeps its pitch, level, and start at ${to} Hz`, () => {
+  const from = 24000, input = Float32Array.from({length: from / 2}, (_, i) => Math.sin(2 * Math.PI * 1000 * i / from));
+  const out = run(input, from, to);
+  let worst = 0;
+  for (let i = Math.floor(to * .05); i < to * .45; i++) worst = Math.max(worst, Math.abs(out[i] - Math.sin(2 * Math.PI * 1000 * i / to)));
+  assert.ok(worst < .002, 'worst error ' + worst);
+  assert.ok(Math.abs(out.length - to / 2) < 512, 'length ' + out.length);
+});
+test('images of the voice stay below -60 dB at 48 kHz', () => {
+  const input = Float32Array.from({length: 12000}, (_, i) => Math.sin(2 * Math.PI * 7000 * i / 24000));
+  const out = run(input, 24000, 48000).subarray(2400, 21600);
+  const level = hz => { let a = 0, b = 0; out.forEach((y, i) => { a += y * Math.cos(2 * Math.PI * hz * i / 48000); b += y * Math.sin(2 * Math.PI * hz * i / 48000); }); return Math.hypot(a, b) * 2 / out.length; };
+  assert.ok(20 * Math.log10(level(17000) / level(7000)) < -60);
+});
+test('speech and song render, repeat, and stay in range', () => {
+  for (const {line} of [planSpeech('Over here, by the harbor.'), planSong('@96 C4 light E4 home G4:2 -')]) {
+    const a = renderLine(line), b = renderLine(line);
+    assert.deepEqual(a, b);
+    assert.ok(a.some(x => Math.abs(x) > .02) && a.every(x => Number.isFinite(x) && Math.abs(x) <= 1));
+  }
+});
+test('the mouth closes on lip sounds and opens on vowels, in order', () => {
+  const {phones, seconds} = mouthTimeline(planSpeech('My mom bought a map.').line);
+  assert.ok(phones.filter(p => 'mpb'.includes(p.symbol)).every(p => p.open === 0));
+  assert.ok(phones.some(p => p.vowel && p.open > .5));
+  for (let i = 1; i < phones.length; i++) assert.ok(phones[i].start >= phones[i - 1].start);
+  assert.ok(phones.at(-1).end <= seconds + 1e-6);
+});
+test('dist files say which license they carry', () => {
+  const dist = new URL('../dist/', import.meta.url);
+  for (const name of readdirSync(dist).filter(n => n.endsWith('.js'))) {
+    const text = readFileSync(new URL(name, dist), 'utf8'), head = text.slice(0, 200);
+    if (name.startsWith('voice')) assert.match(head, /Voxel [0-9a-f]{12}, FSL-1\.1-MIT/, name);
+    else { assert.match(head, /MIT/, name); assert.doesNotMatch(head, /FSL/, name); assert.doesNotMatch(text, /Learned spectrum|Contacts requires a speech score/, name); }
+  }
+});
