@@ -32,6 +32,11 @@ test('an unknown word is named and the rest still plays', () => {
   assert.deepEqual(problems.map(p => [p.line, p.word]), [[3, 'l:kazoo'], [7, 'sideways']]);
   assert.deepEqual(check(score).warnings, []);
 });
+test('players split into two groups all play', () => {
+  const {plan, problems} = compileSheet(harbor.replace('chorus 8 8 cdbl', 'chorus 8 8 cd bl'));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(plan, compileSheet(harbor).plan);
+});
 test('hostile and empty input is bounded', () => {
   assert.throws(() => parseSheet('x'.repeat(5000)), RangeError);
   assert.throws(() => parseSheet(null), TypeError);

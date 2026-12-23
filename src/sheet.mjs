@@ -99,7 +99,8 @@ export function parseSheet(text) {
       else if (mark === '+' && words.device.has(body)) section.devices.push(body);
       else if (mark === '/' && words.drums.has(body)) section.drums = body;
       else if (words.harmony.has(word)) section.harmony = word;
-      else if (!section.play.length && [...word].every(letter => Object.hasOwn(seats, letter))) section.play = [...new Set([...word].map(letter => seats[letter]))];
+      // Models sometimes split the seats, as in “dx bcapln”, so a second group adds to the first.
+      else if ([...word].every(letter => Object.hasOwn(seats, letter))) section.play = [...new Set([...section.play, ...[...word].map(letter => seats[letter])])];
       else skip(i + 1, word);
     }
     plan.sections.push(section);
