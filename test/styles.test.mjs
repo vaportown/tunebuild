@@ -7,7 +7,7 @@ import {compileSheet, vocabulary} from '../dist/sheet.js';
 import {palettes} from '../src/recipes.mjs';
 
 test('a request, a sheet, and a generated score use the same style identifiers', () => {
-  assert.equal(styleNames.length, 125);
+  assert.equal(styleNames.length, 150);
   assert.deepEqual(styleNames, Object.keys(styles));
   assert.deepEqual(styleNames, planSchema.properties.styles.items.properties.style.enum);
   assert.deepEqual(styleNames, [...vocabulary.words.style]);
@@ -145,4 +145,56 @@ test('the guitar vocabulary reaches minor keys and the joropo accents two groups
   assert.match(compose({style: 'deathmetal', seed: 6}).text, /i5,bII5,bV5,i5/);
   assert.match(compose({style: 'hardcore', seed: 2}).text, /i5,bVII5,IV5/);
   assert.match(compose({style: 'joropo', seed: 1}).text, /comp:VDooDoo/);
+});
+
+test('a written hat pattern replaces both articulations of the backing groove', () => {
+  for (const style of ['breakcore', 'newjack']) {
+    const {performance: p} = check(compose({style, seed: 1}).text);
+    const hats = new Map();
+    for (const e of p.events) {
+      if (e.lane !== 'h' && e.lane !== 'o') continue;
+      const at = e.part + '/' + e.beat;
+      if (hats.has(at)) assert.equal(e.lane, hats.get(at), style + ' at ' + at);
+      hats.set(at, e.lane);
+    }
+    assert.ok(hats.size > 0);
+  }
+});
+
+test('the five trial arrangements keep their own rhythms in fresh takes', () => {
+  for (const [prompt, id, meter, figure] of [
+    ['gqom', 'gqom', '4/4', 'drums.k:X.....8....9....'],
+    ['mariachi', 'mariachi', '6/8', 'comp:VD.D.D.,oDooDo'],
+    ['vallenato', 'vallenato', '6/8', 'drums.gu:6354'],
+    ['fado', 'fado', '2/4', 'arp:V.,....3231,.,...1321-'],
+    ['gagaku', 'gagaku', '4/4', 'drums.tk:.,.,8...,.'],
+  ]) {
+    const {text, plan} = compose({prompt, seed: 3});
+    assert.deepEqual(plan.styles, [id]);
+    const {track, performance: p} = check(text);
+    assert.equal(track.meter.join('/'), meter);
+    assert.ok(text.includes(figure), prompt);
+    const played = new Set(p.events.filter(e => !p.parts[e.part].hidden).map(e => e.section));
+    for (const section of p.sections) assert.ok(played.has(section.index), id + ' ' + section.name);
+  }
+});
+
+test('the full style name takes precedence over related words', () => {
+  for (const [name, id] of [
+    ['merengue', 'merengue'], ['merengue vallenato', 'vallenato'],
+    ['jazz', 'jazz'], ['jazz manouche', 'manouche'], ['big band swing', 'bigband'],
+    ['disco', 'disco'], ['Italo disco', 'italodisco'], ['dub techno', 'dubtechno'],
+  ]) assert.deepEqual(interpret(name).blend.map(item => item.style), [id], name);
+});
+
+test('varnam keeps the tanpura on the tonic and fifth through every section', () => {
+  const sheet = 'Test\nvarnam\n-\nverse 8 8 dbln\nbridge 4 7 dbln away';
+  for (const seed of [1, 3, 4]) {
+    for (const score of [compose({style: 'varnam', seed}).text, compileSheet(sheet, {seed}).score]) {
+      const {track, performance: p} = check(score);
+      const bass = p.events.filter(e => p.parts[e.part].id === 'bass');
+      const intervals = new Set(bass.map(e => (e.pitch - track.key.tonic) % 12));
+      assert.deepEqual(intervals, new Set([0, 7]));
+    }
+  }
 });
