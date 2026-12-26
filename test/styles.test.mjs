@@ -7,7 +7,7 @@ import {compileSheet, vocabulary} from '../dist/sheet.js';
 import {palettes} from '../src/recipes.mjs';
 
 test('a request, a sheet, and a generated score use the same style identifiers', () => {
-  assert.equal(styleNames.length, 100);
+  assert.equal(styleNames.length, 125);
   assert.deepEqual(styleNames, Object.keys(styles));
   assert.deepEqual(styleNames, planSchema.properties.styles.items.properties.style.enum);
   assert.deepEqual(styleNames, [...vocabulary.words.style]);
@@ -76,10 +76,10 @@ test('an explicit meter wins over the prompt and style defaults', () => {
 });
 
 test('a default rhythm cannot select a style that has its own menu entry', () => {
-  for (const [id, reserved] of [['reggae', /~ska/], ['latin', /~(cumbia|merengue)/], ['bossa', /~samba/], ['trap', /~drill/]]) {
+  for (const [id, reserved] of [['reggae', /~ska/], ['latin', /~(cumbia|merengue)/], ['bossa', /~samba/], ['trap', /~drill/], ['rock', /~postrock/]]) {
     for (const seed of [1, 3, 5]) {
       const {text, plan} = compose({style: id, seed});
-      assert.ok(!['ska', 'merengue', 'cumbia'].includes(plan.feel), id);
+      assert.ok(!['ska', 'merengue', 'cumbia', 'postrock'].includes(plan.feel), id);
       assert.doesNotMatch(text, reserved, id);
       const {score} = compileSheet(`Split\n${id}\n-\nverse 4 6 dbcl`, {seed});
       assert.doesNotMatch(score, reserved, id);
@@ -95,4 +95,54 @@ test('the passacaglia keeps the same bass in every variation', () => {
     assert.ok(notes.length >= 4 && notes[0].length > 4);
     for (const bass of notes.slice(1)) assert.deepEqual(bass, notes[0]);
   }
+});
+
+test('full names select the intended rhythm when a word has another musical meaning', () => {
+  for (const [prompt, id, phrase] of [
+    ['Brazilian funk', 'funkcarioca', 'drums.k:9..7....8..7....'],
+    ['new jack swing', 'newjack', 'comp:...x..x....x..x.'],
+    ['Texas swing', 'westernswing', 'comp:VDDDD'],
+    ['old-time', 'oldtime', 'arp:K1-1+55'],
+    ['post rock', 'postrock', 'meter=6.8'],
+    ['Puerto Rican bomba', 'bomba', 'drums.cgh:...7..56'],
+  ]) {
+    const {text, plan} = compose({prompt, seed: 3});
+    assert.deepEqual(plan.styles, [id]);
+    assert.ok(text.includes(phrase), prompt);
+  }
+  assert.deepEqual(compose({prompt: 'funk', seed: 3}).plan.styles, ['funk']);
+  const {text} = compose({prompt: 'Texas swing in 3/4', seed: 3});
+  assert.deepEqual(check(text).track.meter, [3, 4]);
+  assert.doesNotMatch(text, /comp:VDDDD/);
+});
+
+test('drum-led arrangements give the opening and closing bars to a player', () => {
+  for (const id of ['maracatu', 'bomba', 'funkcarioca', 'deltablues']) {
+    for (const seed of [2, 6, 9, 12]) {
+      const {performance: p} = check(compose({prompt: styles[id].name, seed}).text);
+      const playing = new Set(p.events.filter(e => !p.parts[e.part].hidden).map(e => e.section));
+      for (const s of p.sections) assert.ok(playing.has(s.index), [id, seed, s.name].join(' '));
+    }
+  }
+});
+
+test('a blend uses picked and strummed figures from the player’s own style', () => {
+  const rhythm = compose({style: 'deathmetal', with: 'jazz', seed: 3}).text;
+  assert.match(rhythm, /bass:R111\.1\.111/);
+  assert.doesNotMatch(rhythm, /keys:R111\.1\.111/);
+  const colour = compose({style: 'jazz', with: 'deathmetal', seed: 3}).text;
+  assert.match(colour, /comp:R111\.1\.111/);
+  assert.doesNotMatch(compose({style: 'oldtime', with: 'synthpop', seed: 3}).text, /arp:K1-1\+55/);
+});
+
+test('straight time turns off sixteenth shuffle as well as eighth swing', () => {
+  const {score} = compileSheet('Test\nnewjack straight\n-\nverse 4 7 dbcl');
+  assert.doesNotMatch(score, /\/(shuffle|swing)=/);
+  assert.doesNotMatch(compose({prompt: 'trip hop straight', seed: 3}).text, /\/(shuffle|swing)=/);
+});
+
+test('the guitar vocabulary reaches minor keys and the joropo accents two groups of three', () => {
+  assert.match(compose({style: 'deathmetal', seed: 6}).text, /i5,bII5,bV5,i5/);
+  assert.match(compose({style: 'hardcore', seed: 2}).text, /i5,bVII5,IV5/);
+  assert.match(compose({style: 'joropo', seed: 1}).text, /comp:VDooDoo/);
 });
