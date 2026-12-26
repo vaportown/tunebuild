@@ -24,13 +24,13 @@ export function roots(style) {
   style('deathmetal', 'Death metal', [144, 182], {
     drums: 'kit.drive17', bass: 'pickbass.reg34.drive31', comp: 'heavy.reg45.n2.palm68.gate57', lead: 'crunch.reg56.drive36.gate73',
   }, {kit: 'rock', layers: 'rd', keys: 'C D Eb', mode: 'phr min', human: 6, space: 'booth', ext: 0,
-    home: 'I5,bII5,bV5,I5 I5,bIII5,bII5,I5', away: 'IV5,bV5,bII5,I5', comp: 'stabs', bass: 'lock', lead: 'riff',
+    home: 'i5,bII5,bV5,i5 i5,bIII5,bII5,i5', away: 'IV5,bV5,bII5,i5', comp: 'stabs', bass: 'lock', lead: 'riff',
     pattern: {lanes: {k: '865.7.667...86..', s: '....8.......9...'}, comp: 'R111.1.111...11..,111.1.115...11..', bass: ['111.1.111...11..','111.1.115...11..']},
     aliases: ['death-metal', 'old school death metal'], about: 'Match a low muted riff to short bursts of double kick, then twist it through tritones and semitones.'});
   style('hardcore', 'Hardcore punk', [180, 200], {
     drums: 'kit.drive29', bass: 'pickbass.drive24', comp: 'crunch.vo=power.reg49.n2', lead: 'crunch.pan19.gate59.reg56',
   }, {kit: 'rock', fill: 'snare', layers: 'cr', keys: 'E A D', mode: 'min mix', space: 'room', human: 11, ext: 0,
-    home: 'I5,bIII5,IV5,bII5 I5,bVII5,IV5,I5', away: 'bVI5,bVII5,bII5,I5', comp: 'drive', bass: 'eighths', lead: 'riff',
+    home: 'i5,bIII5,IV5,bII5 i5,bVII5,IV5,i5 I5,bVII5,IV5,I5', away: 'bVI5,bVII5,bII5,i5 bVII5,IV5,I5,I5', comp: 'drive', bass: 'eighths', lead: 'riff',
     pattern: {lanes: {k: '8...7..68...7...', s: '..8...7...8...8.'}, comp: 'VDDDDX-D.,DDDDX-D.,DDDDX-D.,X.D.X---'}, aliases: ['American hardcore punk', 'hardcore punk rock'],
     about: 'Drive a short repeated riff with four offbeat snares, then stretch it across a slower backbeat.'});
   style('postrock', 'Post-rock', [68, 104], {

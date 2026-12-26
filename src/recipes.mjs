@@ -103,12 +103,15 @@ export function addWords(words) {
 // Preserve the caller's instrumentation, silence, device writing, and
 // alternate meters. The variation changes the answer, never the first bar.
 export function playPattern({p, section, fields, band, meter, energy, variation}) {
-  const rhythm = patterns.get(p.rhythmName);
-  if (!rhythm || energy < .42 || section.drums === 'sparse' || section.drums === 'half' || p.half) return;
-  if (meter.id !== (p.rhythm.meter?.join('/') ?? '4/4')) return;
-  for (const {id, role} of band) {
+  if (energy < .42 || section.drums === 'sparse' || section.drums === 'half' || p.half) return;
+  // A blend can borrow one upper voice back from its rhythm section.
+  // Follow the individual player, including that player's original meter.
+  for (const {id, role, from} of band) {
+    const style = from ?? (role === 'drums' || role === 'bass' ? p.rhythmName : p.colourName);
+    const rhythm = patterns.get(style);
     const clip = fields.get(id);
-    if (!clip || clip === '.') continue;
+    if (!rhythm || !clip || clip === '.') continue;
+    if (meter.id !== (palettes[style].meter?.join('/') ?? '4/4')) continue;
     if (role === 'drums' && rhythm.lanes && section.drums !== 'none') {
       for (const [lane, text] of Object.entries(rhythm.lanes)) fields.set(id + '.' + lane, text);
     }

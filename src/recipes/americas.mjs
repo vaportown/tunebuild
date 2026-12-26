@@ -34,7 +34,7 @@ export function americas(style) {
     drums: 'perc', bass: 'harp.reg42', comp: 'nylon.strum9.gate51', lead: 'harp.reg71', counter: 'harp.reg59.pan23',
   }, {form: 'tune', meter: [3,4], kit: 'ticks', fill: 'none', layers: 'sh', keys: 'D G A E', mode: 'maj min', comp: 'pulse',
     lead: 'line', home: 'I,IV,V7,I i,iv,V7,i', aliases: ['joropo venezolano', 'joropo colombiano', 'música llanera'],
-    pattern: {lanes: {h: '.', r: '..5..5', sh: '437437'}, bass: ['1---5-','1--.u1.']},
+    pattern: {lanes: {h: '.', r: '..5..5', sh: '437437'}, comp: 'VDooDoo', bass: ['1---5-','1--.u1.']},
     about: 'Count three beats in the low harp and two groups of three eighths in the strumming hand.'});
   style('sonjarocho', 'Son jarocho', [112, 167], {
     drums: 'perc', bass: 'nylon.reg46', comp: 'steel.gate59.strum8', lead: 'nylon.pick75.reg68', counter: 'voice',

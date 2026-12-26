@@ -17,6 +17,7 @@ const edits = {
     ['pool[Math.floor(r.fork(7)() * pool.length)]', 'tune.chooseGround(pool, p, r)'],
   ],
   compose: [
+    ['const shuffle = !swing && rhythm.shuffle', 'const shuffle = intent.swing !== false && !swing && rhythm.shuffle'],
     ['options.meter ?? intent.meter ?? null', 'options.meter ?? intent.meter ?? rhythm.meter ?? null'],
     ['    arrange({section, fields,', '    tune.playPattern({p, section, fields, band, meter, energy, variation});\n    arrange({section, fields,'],
   ],

@@ -125,3 +125,24 @@ test('drum-led arrangements give the opening and closing bars to a player', () =
     }
   }
 });
+
+test('a blend uses picked and strummed figures from the player’s own style', () => {
+  const rhythm = compose({style: 'deathmetal', with: 'jazz', seed: 3}).text;
+  assert.match(rhythm, /bass:R111\.1\.111/);
+  assert.doesNotMatch(rhythm, /keys:R111\.1\.111/);
+  const colour = compose({style: 'jazz', with: 'deathmetal', seed: 3}).text;
+  assert.match(colour, /comp:R111\.1\.111/);
+  assert.doesNotMatch(compose({style: 'oldtime', with: 'synthpop', seed: 3}).text, /arp:K1-1\+55/);
+});
+
+test('straight time turns off sixteenth shuffle as well as eighth swing', () => {
+  const {score} = compileSheet('Test\nnewjack straight\n-\nverse 4 7 dbcl');
+  assert.doesNotMatch(score, /\/(shuffle|swing)=/);
+  assert.doesNotMatch(compose({prompt: 'trip hop straight', seed: 3}).text, /\/(shuffle|swing)=/);
+});
+
+test('the guitar vocabulary reaches minor keys and the joropo accents two groups of three', () => {
+  assert.match(compose({style: 'deathmetal', seed: 6}).text, /i5,bII5,bV5,i5/);
+  assert.match(compose({style: 'hardcore', seed: 2}).text, /i5,bVII5,IV5/);
+  assert.match(compose({style: 'joropo', seed: 1}).text, /comp:VDooDoo/);
+});
