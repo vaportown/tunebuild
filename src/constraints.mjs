@@ -104,29 +104,35 @@ function fitTime(p, sections, limit) {
   const size = count ?? maximum;
   const result = totalBars(sections) === size ? sections : fit(sections, size);
   if (p.formHint === 'loop') result.at(-1).into = 'none';
-  p.intent.heard.push(size + (size === 1 ? ' bar' : ' bars') + ' · ' + (size * period).toFixed(1) + ' seconds');
   return result;
 }
 
 // The player sums section lengths. At exactly four minutes that sum can
-// round to 240.00000000000003. Move an internal boundary by one bar while
-// preserving the total and the requested drum entrance.
+// round to 240.00000000000003. Moving a bar between distant phrases can
+// resolve a rounding error that persists across every adjacent pair.
 function fitEndpoint(p, sections, limit, entrance) {
   const [beats, unit] = p.meter ?? [4, 4];
   const quarters = beats * 4 / unit;
   const end = () => sections.reduce((sum, s) => sum + s.bars * quarters * 60 / p.tempo, 0);
   if (end() <= limit) return;
-  for (let i = sections.length - 1; i > 0; i--) {
-    if (i === entrance) continue;
-    for (const change of [-1, 1]) {
-      const a = sections[i - 1], b = sections[i];
-      if (a.bars + change < 1 || b.bars - change < 1) continue;
-      a.bars += change;
-      b.bars -= change;
-      if (end() <= limit) return;
-      a.bars -= change;
-      b.bars += change;
+  for (const n of [1, 2, 4]) {
+    for (const [i, from] of sections.entries()) {
+      if (from.bars <= n) continue;
+      for (const [j, to] of sections.entries()) {
+        // Keep both sides of a requested drum entrance the same length.
+        if (i === j || (i < entrance) !== (j < entrance)) continue;
+        from.bars -= n;
+        to.bars += n;
+        if (end() <= limit) return;
+        from.bars += n;
+        to.bars -= n;
+      }
     }
+  }
+  const tail = sections.at(-1);
+  if (!p.intent.timing.bars && tail.bars > 1) {
+    tail.bars--;
+    if (end() <= limit) return;
   }
   throw new RangeError('The last bar crosses four minutes. Try one fewer bar or a faster tempo.');
 }
@@ -182,9 +188,10 @@ export function choosePlayers(p, instrument) {
     }
   }
   if (p.rhythmName === 'jazz' && /\btrio\b/i.test(intent.prompt)) {
-    if (band.filter(s => s.named).length > 3) throw new RangeError('Choose up to three instruments for a trio.');
+    const required = s => s.named || (entry !== undefined && s.role === 'drums');
+    if (band.filter(required).length > 3) throw new RangeError('Choose up to three instruments for a trio.');
     const priority = ['bass', 'comp', 'drums', 'lead'];
-    const rank = s => s.named ? -1 : priority.includes(s.role) ? priority.indexOf(s.role) : priority.length;
+    const rank = s => required(s) ? -1 : priority.includes(s.role) ? priority.indexOf(s.role) : priority.length;
     const keep = [...band].sort((a, b) => rank(a) - rank(b)).slice(0, 3);
     p.band = band.filter(s => keep.includes(s));
   }
@@ -193,6 +200,7 @@ export function choosePlayers(p, instrument) {
 export function assignPlayers(p, sections, limit) {
   if (p.planned) return sections;
   const {band, intent} = p;
+  const original = totalBars(sections);
   sections = fitTime(p, sections, limit);
   let at;
   if (intent.timing.entry !== undefined) {
@@ -209,6 +217,12 @@ export function assignPlayers(p, sections, limit) {
     intent.heard.push('Drums enter at bar ' + (1 + totalBars(sections.slice(0, at))));
   }
   fitEndpoint(p, sections, limit, at);
+  const size = totalBars(sections);
+  if (intent.timing.bars || intent.timing.seconds || original !== size) {
+    const [beats, unit] = p.meter ?? [4, 4];
+    const seconds = size * beats * 4 / unit * 60 / p.tempo;
+    intent.heard.push(size + (size === 1 ? ' bar' : ' bars') + ' · ' + seconds.toFixed(1) + ' seconds');
+  }
   // The general writer calls only the first chair of a section. Promote a
   // requested player from an ensemble's numbered chairs for the theme.
   for (const player of band.filter(s => s.named)) {

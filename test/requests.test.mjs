@@ -170,3 +170,26 @@ test('piano phrases vary their rhythm against the same meter and tempo', () => {
   }
   assert.ok(rhythms.size >= 10, rhythms.size + ' rhythms');
 });
+
+test('timed drums reserve one of the three requested seats in a jazz trio', () => {
+  const p = play('jazz trio with piano and sax, no drums until bar 5', 23);
+  const hits = p.events.filter(e => p.parts[e.part].kind === 'kit');
+  assert.equal(p.parts.filter(part => !part.hidden).length, 3);
+  assert.ok(sounds(p).has('sax') && sounds(p).has('piano'));
+  assert.ok(hits.length && hits[0].beat >= 16 && hits[0].beat < 20);
+  assert.throws(() => play('jazz trio with piano, sax and bass, no drums until bar 5', 23), /trio/);
+});
+
+test('four-minute scores fit across distant phrase boundaries and report their performed length', () => {
+  for (const request of [
+    {style: 'mathrock', seed: 73, prompt: 'four minutes of fog'},
+    {seed: 18, prompt: 'four minutes of house at 168 bpm'},
+    {seed: 18, prompt: '168 bars of house at 168 bpm'},
+  ]) {
+    const {text, plan} = compose(request);
+    const p = performanceFor(text);
+    assert.ok(p.seconds > 238 && p.seconds <= 240);
+    assert.ok(plan.heard.some(s => s.includes(bars(p) + ' bars') && s.includes(p.seconds.toFixed(1) + ' seconds')));
+    if (request.prompt.startsWith('168 bars')) assert.equal(bars(p), 168);
+  }
+});
