@@ -52,7 +52,8 @@ try {
       const sheet = 'Test\nchiptune 140 C\nd:chipkit b:sub l:square\nverse 4 6 dbl\nchorus 4 9 dbl';
       const player = tunebuild.createPlayer({loop: true}), {score} = tunebuild.compileSheet(sheet, {seed: 2});
       await player.play(score);
-      const cue = await player.edit(tunebuild.compileSheet(sheet, {seed: 3}).score);
+      const {text} = tunebuild.compose({prompt: 'solo piano, no drums, 80 bpm', seed: 1});
+      const cue = await player.edit(text);
       const context = new AudioContext(), voices = await tunevoice.createVoices(context);
       const controller = new AbortController();
       const cancelled = voices.prepare('Cancel this.', {signal: controller.signal});

@@ -17,13 +17,21 @@ const edits = {
     ['pool[Math.floor(r.fork(7)() * pool.length)]', 'tune.chooseGround(pool, p, r)'],
   ],
   compose: [
+    ['const p = plan(options);', 'const p = plan(options);\n  tune.choosePlayers(p, instrument);'],
+    ['const sections = formFor(p);', 'const sections = tune.assignPlayers(p, formFor(p), editLimits.seconds);'],
+    ['const performance = performEnsemble(', 'const performance = !p.intent.timing.bars && !p.intent.timing.seconds && p.intent.timing.entry === undefined && performEnsemble('],
+    ['const beats = p.meter ?', 'if (p.intent.timing.bars || p.intent.timing.seconds) return sections;\n  const beats = p.meter ?'],
+    ["if (section.bars > chords.length) fields.set('bars'", "if (section.bars !== chords.length) fields.set('bars'"],
     ['const shuffle = !swing && rhythm.shuffle', 'const shuffle = intent.swing !== false && !swing && rhythm.shuffle'],
     ['options.meter ?? intent.meter ?? null', 'options.meter ?? intent.meter ?? rhythm.meter ?? null'],
     ['    arrange({section, fields,', '    tune.playPattern({p, section, fields, band, meter, energy, variation});\n    arrange({section, fields,'],
   ],
   prompt: [
+    ["brushes: 'brushes',", "...tune.instruments, brushes: 'brushes',"],
     ['export const lexicon = Object.freeze({', 'export const lexicon = tune.addWords({'],
-    ["String(prompt).normalize('NFD')", "String(prompt).replaceAll('ı', 'i').normalize('NFD')"],
+    ["const text = String(prompt).normalize('NFD')", "const source = String(prompt).replaceAll('ı', 'i').normalize('NFD')"],
+    ['const styleWeight =', 'const {text, timing} = tune.readTiming(source);\n  const styleWeight ='],
+    ['return {prompt: String(prompt), blend,', 'return {prompt: String(prompt), timing, blend,'],
     ['key, mode, meter, swing, half, length:', 'key, mode, meter: tune.requestedMeter(text) ?? meter, swing, half, length:'],
   ],
   'plan-schema': [
