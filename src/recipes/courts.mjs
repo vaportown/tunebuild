@@ -35,7 +35,7 @@ export function courts(style) {
   style('varnam', 'Carnatic varnam', [72, 106], {
     drums: 'skins.vol-5', bass: 'tanpura.reg47', lead: 'violin.port82', counter: 'bansuri.pan-16',
   }, {form: 'tune', kit: 'bodhran', fill: 'none', layers: 'lt ht', mode: 'pent', keys: 'D C G', space: 'chamber',
-    harmony: 'modal', ext: 0, bass: 'pedal', lead: 'line', pattern: {
+    harmony: 'modal', home: 'I5,I5,I5,I5', away: 'I5,I5,I5,I5', ext: 0, bass: 'pedal', lead: 'line', pattern: {
       lanes: {cgl: '.', lt: '8.......,6...6...', ht: '..5.4.5.,..5..465'}, bass: ['5-1-1-d1-', '5-1-1-d1-'],
     }, aliases: ['tana varnam', 'tāna varṇam', 'tanavarnam'],
     about: 'Fit a violin phrase to eight counts grouped in fours and pairs over a plucked drone.'});

@@ -186,3 +186,15 @@ test('the full style name takes precedence over related words', () => {
     ['disco', 'disco'], ['Italo disco', 'italodisco'], ['dub techno', 'dubtechno'],
   ]) assert.deepEqual(interpret(name).blend.map(item => item.style), [id], name);
 });
+
+test('varnam keeps the tanpura on the tonic and fifth through every section', () => {
+  const sheet = 'Test\nvarnam\n-\nverse 8 8 dbln\nbridge 4 7 dbln away';
+  for (const seed of [1, 3, 4]) {
+    for (const score of [compose({style: 'varnam', seed}).text, compileSheet(sheet, {seed}).score]) {
+      const {track, performance: p} = check(score);
+      const bass = p.events.filter(e => p.parts[e.part].id === 'bass');
+      const intervals = new Set(bass.map(e => (e.pitch - track.key.tonic) % 12));
+      assert.deepEqual(intervals, new Set([0, 7]));
+    }
+  }
+});
