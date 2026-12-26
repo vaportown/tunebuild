@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+import {soloKeys} from './recipes/solo.mjs';
+import {keepEntry} from './constraints.mjs';
+export {choosePlayers, assignPlayers, instruments, readTiming} from './constraints.mjs';
 import {americas} from './recipes/americas.mjs';
 import {ensembles} from './recipes/ensembles.mjs';
 import {roots} from './recipes/roots.mjs';
@@ -107,6 +110,8 @@ export function addWords(words) {
 // Preserve the caller's instrumentation, silence, device writing, and
 // alternate meters. The variation changes the answer, never the first bar.
 export function playPattern({p, section, fields, band, meter, energy, variation}) {
+  if (section.drumEntry) keepEntry(p, band, fields);
+  if (p.intent.only && band.length === 1) return soloKeys({p, section, fields, band, meter, energy});
   if (energy < .42 || section.drums === 'sparse' || section.drums === 'half' || p.half) return;
   // A blend can borrow one upper voice back from its rhythm section.
   // Follow the individual player, including that player's original meter.
