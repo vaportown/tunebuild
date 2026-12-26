@@ -1,27 +1,50 @@
 # tunebuild
 
-Add music and voices to a web game or an app without audio files. Write a song as a short sheet, and the synthesizer plays it. Type a line, and a character says it from its place in the scene.
+Write an instrumental, play it in the browser, and take the notes into Ableton Live. The tunebuild SDK turns a short song sheet into the score that drives both playback and multitrack MIDI.
+
+[Play Harbor Lights](https://tune.build/sdk#music) · [Write from a prompt](https://tune.build/) · [Hear the styles](https://tune.build/#library)
+
+## Play a score and download MIDI
+
+Save this example as `harbor.html` and serve it over HTTPS or localhost. Press **Play**. Listen for the bass in bar 5 and the sax in bar 13.
 
 ```html
-<script type="module">
-  import {defineTunePlayer} from 'https://tune.build/sdk/v0/tunebuild.js'
-  defineTunePlayer()
-</script>
-
 <tune-player>Harbor Lights
-lofi.7+jazz.3 82 Dm calm3 warm7
+lofi.7+jazz.3 82 Dm calm3 warm7 arch syncopated
 d:brushes b:ubass c:epiano l:sax
 intro 4 3 cd
-verse 8 5 cdb
+verse 8 5 cdb verse
 chorus 8 8 cdbl ~state
+break 4 3 c away
+chorus 8 9 cdbl ~climax
 outro 4 2 c >fade</tune-player>
+<a id="save" download="Harbor Lights.mid">Download MIDI</a>
+<a id="edit">Open in tunebuild</a>
+
+<script type="module">
+  import {defineTunePlayer, parseTrack, perform, trackMidi}
+    from 'https://tune.build/sdk/v0/tunebuild.js'
+
+  defineTunePlayer()
+  const score = document.querySelector('tune-player').score
+  const midi = trackMidi(perform(parseTrack(score)))
+  const file = new Blob([midi], {type: 'audio/midi'})
+  document.querySelector('#save').href = URL.createObjectURL(file)
+  document.querySelector('#edit').href = 'https://tune.build/make#' + encodeURI(score)
+</script>
 ```
 
-Synthesis runs in the browser in a worker and an AudioWorklet. The files need no account, key, or server.
+**Download MIDI** gives you four instrument tracks plus a separate track for tempo and meter. Assign your own sounds in your DAW. To hear the sax enter later, remove `l` from the first `cdbl` and reload. The second chorus keeps the sax. See the [song sheet reference](docs/sheet.md) for the other parts and instruments.
 
-## Ask your agent
+## Open the same score in Ableton Live
 
-Paste [this prompt](docs/agent.md) into a chat with your request, such as "a fishing game where the music gets tense near sharks". It explains the sheet, the player, and the voice.
+Choose **Open in tunebuild** in the example, then **Ableton Live project** in the editor. Unzip the whole download and open the `.als` file in Live 12. Keep the Samples folder with the set. In the first chorus, move a sax note up an octave. Listen for the higher note over the same bass line.
+
+[Try a four-bar edit](https://tune.build/docs#live) or [check Live compatibility and sample projects](https://tune.build/ai-music-for-ableton-live).
+
+## Add music or speech to an app
+
+The browser synthesizes music and speech in workers and AudioWorklets. [Host the SDK files](https://tune.build/sdk#worker) with your app or give your coding agent [the sheet and playback instructions](docs/agent.md).
 
 ## Change the music during play
 
@@ -36,7 +59,7 @@ startButton.onclick = () => player.play(calm)
 onShark(() => player.edit(danger)) // changes on the next downbeat
 ```
 
-The same sheet and seed give the same notes. [Read the sheet reference](docs/sheet.md) for every style, instrument, and section word.
+Keep the sheet, seed, and SDK version fixed to reproduce a take. Change the seed to get another take with the same players and form.
 
 ## Put a voice in the scene
 
@@ -57,9 +80,9 @@ Prepare clips up to 30 seconds long. Call `play` again to reuse the audio. For a
 
 [The spatial example](examples/spatial.js) places a speaker with a `PannerNode` and moves its mouth. The voice speaks English. It is an experiment, and [some words are hard to make out](https://github.com/vaportown/voxel#compare-with-kokoro).
 
-## Write a file from Node.js
+## Save a voice as WAV with Node.js
 
-Clone this repository, run `npm ci` and `npm run build`, and then:
+Clone this repository and run `npm ci` and `npm run build` with Node.js 22 or later. Run this module from the checkout to write `line.wav`.
 
 ```js
 import {writeFileSync} from 'node:fs'
