@@ -68,3 +68,31 @@ test('a blend keeps its first meter, and separate forms do not draw from one ano
     assert.doesNotMatch(twoStep, /~jungle/);
   }
 });
+
+test('an explicit meter wins over the prompt and style defaults', () => {
+  for (const [prompt, meter] of [['math rock in 4/4', '4/4'], ['jazz in 7/8', '7/8'], ['baroque gigue in 3/4', '3/4'], ['jig in 9/8', '9/8']]) {
+    assert.equal(check(compose({prompt, seed: 9}).text).track.meter.join('/'), meter, prompt);
+  }
+});
+
+test('a default rhythm cannot select a style that has its own menu entry', () => {
+  for (const [id, reserved] of [['reggae', /~ska/], ['latin', /~(cumbia|merengue)/], ['bossa', /~samba/], ['trap', /~drill/]]) {
+    for (const seed of [1, 3, 5]) {
+      const {text, plan} = compose({style: id, seed});
+      assert.ok(!['ska', 'merengue', 'cumbia'].includes(plan.feel), id);
+      assert.doesNotMatch(text, reserved, id);
+      const {score} = compileSheet(`Split\n${id}\n-\nverse 4 6 dbcl`, {seed});
+      assert.doesNotMatch(score, reserved, id);
+    }
+  }
+});
+
+test('the passacaglia keeps the same bass in every variation', () => {
+  for (const seed of [1, 7, 11]) {
+    const {performance: p} = check(generate({style: 'passacaglia', seed}));
+    const notes = p.sections.map(s => p.events.filter(e => e.section === s.index && p.parts[e.part].id === 'bass')
+      .map(e => [e.beat - s.startBeat, e.pitch]));
+    assert.ok(notes.length >= 4 && notes[0].length > 4);
+    for (const bass of notes.slice(1)) assert.deepEqual(bass, notes[0]);
+  }
+});

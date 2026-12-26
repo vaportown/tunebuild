@@ -7,6 +7,28 @@ export const parts = Object.create(null);
 const phrases = new Map();
 const patterns = new Map();
 
+// The composer sorts by descending weight with stable ties.
+export function defaultMeter(styles, blend) {
+  const primary = blend.reduce((a, b) => a.weight >= b.weight ? a : b);
+  return styles[primary.style].meter?.join('/') ?? '4/4';
+}
+
+export const meters = ['4/4', '3/4', '6/8', '2/4', '12/8', '7/8', '9/8', '10/8', '11/8'];
+
+export function requestedMeter(text) {
+  const meter = text.match(/\b\d{1,2}\/\d\b/g)?.find(word => meters.includes(word));
+  return meter?.split('/').map(Number);
+}
+
+// Pick one complete ground for the eight-bar variations. Keep section-level
+// variation in pieces using the device for a single passage.
+export function chooseGround(pool, plan, sectionRandom) {
+  const repeated = plan.rhythmName === 'passacaglia';
+  const choices = repeated ? pool.filter(([, g]) => 8 % g.bass.length === 0) : pool;
+  const random = repeated ? plan.r : sectionRandom;
+  return choices[Math.floor(random.fork(7)() * choices.length)];
+}
+
 function style(id, name, tempo, band, {
   form = 'band', mode = 'maj', keys = 'C F G D', meter, space = 'studio', echo, swing, shuffle, human = 15,
   harmony = 'loop', ext = 1, home = 'I,vi,IV,V', away = 'IV,ii,vi,V', kit, fill = 'toms', layers = 'sh tb',
@@ -49,12 +71,17 @@ export function stylePalettes(original) {
 }
 
 export function styleParts(original) {
-  const {dnb, baroque} = original;
-  return {...original,
-    dnb: {...dnb, drums: {...dnb.drums, idioms: ['dnb']}},
-    baroque: {...baroque, forms: ['binary']},
-    ...parts,
-  };
+  const result = {...original, ...parts};
+  for (const id of ['dnb', 'trap', 'bossa']) {
+    const base = original[id];
+    result[id] = {...base, drums: {...base.drums, idioms: [id]}};
+  }
+  for (const id of ['latin', 'reggae']) {
+    const base = original[id];
+    result[id] = {...base, feels: base.feels.filter(feel => !Object.hasOwn(parts, feel.name))};
+  }
+  result.baroque = {...original.baroque, forms: ['binary']};
+  return result;
 }
 
 export function addWords(words) {

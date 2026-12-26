@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {check} from 'vapor-music/check';
-import {styleNames, parseSheet, formatSheet, compileSheet} from '../dist/sheet.js';
+import {styleNames, composeFromPlan, parseSheet, formatSheet, compileSheet} from '../dist/sheet.js';
 
 const harbor = `Harbor Lights
 lofi.7+jazz.3 82 Dm calm3 warm7 arch syncopated
@@ -75,4 +75,20 @@ test('follow the rhythm style in a blend and preserve an explicit change to four
       assert.equal(parseSheet(formatSheet(plan)).plan.meter, expected);
     }
   }
+});
+
+test('the strongest weight sets the meter, with ties going to the first entry', () => {
+  for (const [styles, meter] of [['jazz.3+jig.7', '6/8'], ['jig.7+jazz.3', '6/8'], ['jazz.5+jig.5', '4/4']]) {
+    const {plan, score} = compileSheet(`Turn\n${styles}\n-\nverse 4 6 dbcl`);
+    assert.equal(plan.meter, meter, styles);
+    assert.equal(check(score).track.meter.join('/'), meter, styles);
+  }
+});
+
+test('an omitted tempo stays unset when the plan is formatted or played again', () => {
+  const sheet = 'Turn\njig\n-\nverse 4 6 dbcl';
+  const {plan, score} = compileSheet(sheet, {seed: 17});
+  assert.equal(plan.tempo, null);
+  assert.equal(formatSheet(plan), sheet);
+  assert.equal(composeFromPlan(plan, {seed: 17}).text, score);
 });
