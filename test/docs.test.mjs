@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
-import {compileSheet} from '../src/sheet.mjs';
+import {compileSheet} from '../dist/sheet.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 test('every sheet in the docs reads without a problem', () => {

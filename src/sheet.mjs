@@ -11,8 +11,10 @@
 //   chorus 8 8 cdbl ~state
 //   outro 4 2 c >fade
 
-import {composeFromPlan, normalizePlan, planSchema} from 'vapor-music/compose';
+import {composeFromPlan, normalizePlan, planSchema, styles} from 'vapor-music/compose';
 import {instruments} from 'vapor-music/track';
+
+export {compose, composeFromPlan, generate, interpret, styleNames, styles, planSchema} from 'vapor-music/compose';
 
 const p = planSchema.properties, s = p.sections.items.properties;
 const words = {
@@ -44,6 +46,7 @@ const tenths = text => Number(text) / 10;
 const digit = value => String(Math.max(0, Math.min(9, Math.round(value * 10))));
 
 export const sheetLimit = 4096;
+const defaultMeter = plan => styles[plan.styles[0]?.style]?.meter?.join('/') ?? '4/4';
 /** Every word a sheet accepts, for docs, editors, and prompts. */
 export const vocabulary = {words, moods, modes: modeFor, instruments};
 
@@ -108,6 +111,7 @@ export function parseSheet(text) {
   if (!plan.title) problems.push({line: 1, word: '', message: 'Put the title on the first line.'});
   if (!plan.styles.length) problems.push({line: 2, word: '', message: 'Name a style on the second line.'});
   if (!plan.sections.length) problems.push({line: 4, word: '', message: 'Add a section, such as “verse 8 5 db”.'});
+  plan.meter ??= defaultMeter(plan);
   return {plan: normalizePlan(plan), problems};
 }
 
@@ -118,7 +122,7 @@ export function formatSheet(input) {
     : plan.styles.map(item => item.style + '.' + Math.max(1, Number(digit(item.weight)))).join('+')];
   if (plan.tempo) head.push(plan.tempo);
   if (plan.tonic) head.push(plan.tonic + (modeText[plan.mode ?? 'major'] ?? ''));
-  if (plan.meter !== '4/4') head.push(plan.meter);
+  if (plan.meter !== defaultMeter(plan)) head.push(plan.meter);
   if (plan.swing !== null) head.push(plan.swing ? 'swing' : 'straight');
   for (const [axis, value] of Object.entries(plan.mood)) {
     const size = digit(Math.abs(value));

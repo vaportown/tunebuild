@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Write the word lists in docs/sheet.md from the parser's own tables.
 import {readFileSync, writeFileSync} from 'node:fs';
-import {vocabulary as v, seats} from '../src/sheet.mjs';
+import {vocabulary as v, seats} from '../dist/sheet.js';
 
 const file = new URL('../docs/sheet.md', import.meta.url), text = readFileSync(file, 'utf8');
 const code = list => [...list].map(word => '`' + word + '`').join(' ');

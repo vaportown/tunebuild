@@ -31,9 +31,9 @@ After who plays, a section can name its harmony (`away`), its melody (`~climax`)
 | Kind | Words |
 | --- | --- |
 | Seats | `d` drums, `x` perc, `b` bass, `c` comp, `p` pad, `a` arp, `l` lead, `n` counter, `t` texture |
-| Styles | `club` `ambient` `citypop` `lofi` `synthwave` `techno` `dnb` `trap` `jazz` `bossa` `shoegaze` `folk` `chamber` `baroque` `classical` `romantic` `impressionist` `renaissance` `process` `minimal` `dub` `disco` `cinematic` `chiptune` `gamelan` `latin` `afro` `funk` `rock` `hiphop` `reggae` `celtic` `hyperpop` `industrial` `bluegrass` `mande` `yaman` `sizhu` `samai` `kopanitsa` `klezmer` `tango` `huayno` `flamenco` `gospel` `blues` `secondline` `metal` `garage` `footwork` `highlife` `amapiano` |
+| Styles | `club` `ambient` `citypop` `lofi` `synthwave` `techno` `dnb` `trap` `jazz` `bossa` `shoegaze` `folk` `chamber` `baroque` `classical` `romantic` `impressionist` `renaissance` `process` `minimal` `dub` `disco` `cinematic` `chiptune` `gamelan` `latin` `afro` `funk` `rock` `hiphop` `reggae` `celtic` `hyperpop` `industrial` `bluegrass` `mande` `yaman` `sizhu` `samai` `kopanitsa` `klezmer` `tango` `huayno` `flamenco` `gospel` `blues` `secondline` `metal` `garage` `footwork` `highlife` `amapiano` `acidhouse` `trance` `dubstep` `jungle` `electro` `hardstyle` `breakbeat` `psytrance` `synthpop` `grime` `drill` `gfunk` `jersey` `bebop` `modaljazz` `fusion` `neosoul` `memphis` `surf` `punk` `mathrock` `postpunk` `doom` `rockabilly` `honkytonk` `poppunk` `merengue` `bachata` `cumbia` `reggaeton` `samba` `choro` `ska` `dancehall` `calypso` `soca` `soukous` `afrobeats` `bhangra` `chamber-ambient` `ragtime` `fugue` `passacaglia` `jig` `danmono` `gnawa` `karsilama` `bolero` |
 | Keys | A tonic such as `C`, `F#`, or `Bb`, then `m` for minor or `.dor` `.phr` `.lyd` `.mix` `.hm` `.pent` `.blues` `.pelog` `.hira` |
-| Meters | `4/4` `3/4` `6/8` `2/4` `12/8` |
+| Meters | `4/4` `3/4` `6/8` `2/4` `12/8` `7/8` `9/8` `10/8` `11/8` |
 | Feel | `swing` `straight` |
 | Moods, with a digit from 1 to 9 | `energetic` `calm` `bright` `dark` `wide` `close` `busy` `sparse` `rich` `simple` `warm` `cold` `tense` `easy` |
 | Texture | `groove` `melody-accompaniment` `contrapuntal` `chorale` `ostinato` `drone` `wash` |

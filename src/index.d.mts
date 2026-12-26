@@ -4,7 +4,7 @@ import type {LiveOptions, LivePlayer} from '../dist/engine/audio/live.mjs';
 export type {LiveCue, LiveOptions, LivePlayer, LiveSnapshot} from '../dist/engine/audio/live.mjs';
 export type {Performance, PlayedNote, PlayedPart, Section, Track} from '../dist/engine/track/index.mjs';
 export {parseTrack, formatTrack, perform, trackMidi, instruments, instrument} from '../dist/engine/track/index.mjs';
-export {generate, interpret, styleNames, planSchema} from '../dist/engine/compose/index.mjs';
+export {compose, composeFromPlan, generate, interpret, styleNames, styles, planSchema} from '../dist/engine/compose/index.mjs';
 
 export interface SheetProblem {line: number; word: string; message: string}
 /** The arrangement a sheet describes. See `planSchema` for every field. */
