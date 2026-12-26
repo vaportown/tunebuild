@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: MIT
+import {americas} from './recipes/americas.mjs';
+import {ensembles} from './recipes/ensembles.mjs';
+import {roots} from './recipes/roots.mjs';
+import {beats} from './recipes/beats.mjs';
+
 // Rhythm supplies the meter, drums, and bass. Colour supplies the chord
 // vocabulary and upper voices. Each can come from either side of a blend.
 // Give the player literal lanes for any strokes outside the v19 vocabulary.
@@ -34,6 +39,7 @@ function style(id, name, tempo, band, {
   harmony = 'loop', ext = 1, home = 'I,vi,IV,V', away = 'IV,ii,vi,V', kit, fill = 'toms', layers = 'sh tb',
   bass = 'roots', comp = 'push', arp = 'broken', lead = 'hook', forms, aliases = [], pattern, about,
 }) {
+  if (Object.hasOwn(palettes, id)) throw Error('Duplicate style ' + id);
   const seats = Object.entries(band).map(([id, choices]) => ({id, inst: choices.split(' ')}));
   const roles = Object.fromEntries(seats.map(({id}) => [id, id]));
   palettes[id] = {
@@ -76,7 +82,7 @@ export function styleParts(original) {
     const base = original[id];
     result[id] = {...base, drums: {...base.drums, idioms: [id]}};
   }
-  for (const id of ['latin', 'reggae']) {
+  for (const id of ['latin', 'reggae', 'rock']) {
     const base = original[id];
     result[id] = {...base, feels: base.feels.filter(feel => !Object.hasOwn(parts, feel.name))};
   }
@@ -106,7 +112,9 @@ export function playPattern({p, section, fields, band, meter, energy, variation}
     if (role === 'drums' && rhythm.lanes && section.drums !== 'none') {
       for (const [lane, text] of Object.entries(rhythm.lanes)) fields.set(id + '.' + lane, text);
     }
-    if (role === 'bass' && rhythm.bass && !section.pedal && !section.devices?.length) {
+    if (section.pedal || section.devices?.length) continue;
+    if ((role === 'comp' || role === 'arp') && rhythm[role]) fields.set(id, rhythm[role]);
+    if (role === 'bass' && rhythm.bass) {
       const [call, reply] = rhythm.bass;
       fields.set(id, 'R' + (variation % 2 ? call + ',' + reply : call));
     }
@@ -339,3 +347,8 @@ style('bolero', 'Bolero trío', [68, 94], {
 }, {...dance, form: 'song', kit: 'bossa', mode: 'maj min', harmony: 'functional', ext: 2, comp: 'ballad', bass: 'two', lead: 'long', space: 'room',
   pattern: {lanes: {bgh: '6.3.6.3.6.3.6..5', sh: '6354635463546354'}, bass: ['1-----5-1-----5-','1-----3-5-----5-']}, aliases: ['cuban bolero', 'bolero romántico', 'trío romántico'],
   about: 'Leave room in a sustained melody for an upper guitar to answer.'});
+
+americas(style);
+ensembles(style);
+roots(style);
+beats(style);
