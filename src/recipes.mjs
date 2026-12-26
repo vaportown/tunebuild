@@ -3,6 +3,10 @@ import {americas} from './recipes/americas.mjs';
 import {ensembles} from './recipes/ensembles.mjs';
 import {roots} from './recipes/roots.mjs';
 import {beats} from './recipes/beats.mjs';
+import {machines} from './recipes/machines.mjs';
+import {atlantic} from './recipes/atlantic.mjs';
+import {courts} from './recipes/courts.mjs';
+import {stages} from './recipes/stages.mjs';
 
 // Rhythm supplies the meter, drums, and bass. Colour supplies the chord
 // vocabulary and upper voices. Each can come from either side of a blend.
@@ -113,6 +117,8 @@ export function playPattern({p, section, fields, band, meter, energy, variation}
     if (!rhythm || !clip || clip === '.') continue;
     if (meter.id !== (palettes[style].meter?.join('/') ?? '4/4')) continue;
     if (role === 'drums' && rhythm.lanes && section.drums !== 'none') {
+      // Otherwise an open hit from the stock groove can double a closed one.
+      if (rhythm.lanes.h && !rhythm.lanes.o) fields.set(id + '.o', '.');
       for (const [lane, text] of Object.entries(rhythm.lanes)) fields.set(id + '.' + lane, text);
     }
     if (section.pedal || section.devices?.length) continue;
@@ -355,3 +361,7 @@ americas(style);
 ensembles(style);
 roots(style);
 beats(style);
+machines(style);
+atlantic(style);
+courts(style);
+stages(style);
