@@ -11,8 +11,11 @@
 //   chorus 8 8 cdbl ~state
 //   outro 4 2 c >fade
 
-import {composeFromPlan, normalizePlan, planSchema} from 'vapor-music/compose';
+import {composeFromPlan, normalizePlan, planSchema, styles} from 'vapor-music/compose';
 import {instruments} from 'vapor-music/track';
+import {defaultMeter} from './recipes.mjs';
+
+export {compose, composeFromPlan, generate, interpret, styleNames, styles, planSchema} from 'vapor-music/compose';
 
 const p = planSchema.properties, s = p.sections.items.properties;
 const words = {
@@ -118,7 +121,7 @@ export function formatSheet(input) {
     : plan.styles.map(item => item.style + '.' + Math.max(1, Number(digit(item.weight)))).join('+')];
   if (plan.tempo) head.push(plan.tempo);
   if (plan.tonic) head.push(plan.tonic + (modeText[plan.mode ?? 'major'] ?? ''));
-  if (plan.meter !== '4/4') head.push(plan.meter);
+  if (plan.meter !== defaultMeter(styles, plan.styles)) head.push(plan.meter);
   if (plan.swing !== null) head.push(plan.swing ? 'swing' : 'straight');
   for (const [axis, value] of Object.entries(plan.mood)) {
     const size = digit(Math.abs(value));
@@ -138,7 +141,5 @@ export function formatSheet(input) {
 export function compileSheet(text, {seed = 1} = {}) {
   const {plan, problems} = parseSheet(text);
   if (!plan.sections.length) throw Error('Add a section, such as “verse 8 5 db”.');
-  // vapor-music 2.17.0 reads a null tempo as 0 and plays at 40, so leave it out and let the style choose.
-  const {tempo, ...rest} = plan;
-  return {score: composeFromPlan(tempo ? plan : rest, {seed}).text, plan, problems};
+  return {score: composeFromPlan(plan, {seed}).text, plan, problems};
 }
