@@ -18,3 +18,18 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   void [render, encodeWav];
   return [player, take];
 }
+
+// Check narrow entry points from a consuming project.
+import {createPlayer as playerOnly, type SheetPlan} from 'tunebuild/player';
+import {parseSheet, vocabulary, type LiveOptions} from 'tunebuild/sheet';
+// @ts-expect-error Only the root and player modules provide playback.
+import {createPlayer as badPlayer} from 'tunebuild/sheet';
+// @ts-expect-error The player bundle omits the sheet compiler.
+import {compileSheet as badCompiler} from 'tunebuild/player';
+
+const options: LiveOptions = {loop: true};
+const player: LivePlayer = playerOnly(options);
+const plan: SheetPlan = parseSheet('A\nlofi\n-\nverse 4 5').plan;
+const known: boolean = vocabulary.words.role.has('verse');
+const instrument: string = vocabulary.instruments[0].id;
+void [player, plan, known, instrument, badPlayer, badCompiler];

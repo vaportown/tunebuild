@@ -11,11 +11,11 @@
       "import": "./dist/tunebuild.js"
     },
     "./player": {
-      "types": "./src/index.d.mts",
+      "types": "./src/player.d.mts",
       "import": "./dist/player.js"
     },
     "./sheet": {
-      "types": "./src/index.d.mts",
+      "types": "./src/sheet.d.mts",
       "import": "./dist/sheet.js"
     },
     "./render": {
@@ -48,7 +48,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "reference": "node tools/reference.mjs",
-    "typecheck": "tsc -p test/types",
+    "typecheck": "node test/package.mjs",
     "test": "node --test test/*.test.mjs",
     "test:browser": "node test/browser.mjs chromium && node test/browser.mjs webkit"
   },
