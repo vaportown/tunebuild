@@ -36,6 +36,10 @@ outro 4 2 c >fade</tune-player>
 
 **Download MIDI** gives you four instrument tracks plus a separate track for tempo and meter. Assign your own sounds in your DAW. To hear the sax enter later, remove `l` from the first `cdbl` and reload. The second chorus keeps the sax. See the [song sheet reference](docs/sheet.md) for the other parts and instruments.
 
+## Edit the next repetition
+
+Use [the editing module](docs/edits.md) to delay one clap, carry a seven-step rhythm across bar lines, and reopen a pinned rest. Every edit returns a candidate you can play before keeping. The player and MIDI writer accept its score.
+
 ## Open the same score in Ableton Live
 
 Choose **Open in tunebuild** in the example, then **Ableton Live project** in the editor. Unzip the whole download and open the `.als` file in Live 12. Keep the Samples folder with the set. In the first chorus, move a sax note up an octave. Listen for the higher note over the same bass line.

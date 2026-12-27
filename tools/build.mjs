@@ -12,7 +12,7 @@ const mit = '/*! tunebuild, MIT. https://tune.build/sdk */';
 const fsl = '/*! tunebuild voice. Adapter MIT. Contains Voxel ' + readFileSync(root + 'vendor/voxel/REVISION', 'utf8').slice(0, 12) + ', FSL-1.1-MIT. https://tune.build/sdk */';
 const cmu = readFileSync(root + 'vendor/voxel/cmudict-LICENSE', 'utf8');
 const planner = fsl + '\n/*!\n' + cmu + '*/';
-const modules = [['index', 'tunebuild', mit], ['sheet', 'sheet', mit], ['player', 'player', mit], ['render', 'render', mit], ['music-worker', 'music-worker', mit], ['voice', 'voice', planner], ['voice-render', 'voice-render', fsl], ['voice-worklet', 'voice-worklet', fsl], ['voice-worker', 'voice-worker', fsl]];
+const modules = [['edits', 'edits', mit], ['index', 'tunebuild', mit], ['sheet', 'sheet', mit], ['player', 'player', mit], ['render', 'render', mit], ['music-worker', 'music-worker', mit], ['voice', 'voice', planner], ['voice-render', 'voice-render', fsl], ['voice-worklet', 'voice-worklet', fsl], ['voice-worker', 'voice-worker', fsl]];
 await Promise.all(modules.map(([from, to, banner]) =>
   build({...shared, entryPoints: [`src/${from}.mjs`], outfile: out + to + '.js', format: 'esm', banner: {js: banner}})));
 
