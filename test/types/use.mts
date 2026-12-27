@@ -19,7 +19,12 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   return [player, take];
 }
 
-import {directEdit, applyAttack, createProject, setPattern, patternGrid, inspectAttacks, serializeProject, automateSection, encodeProjectFile, decodeProjectFile} from 'tunebuild/edits';
+import {directEdit, applyAttack, createProject, setPattern, patternGrid, inspectAttacks, serializeProject, automateSection, encodeProjectFile, decodeProjectFile, restoreSnapshot} from 'tunebuild/edits';
+export function loadSong(score: string, project: unknown): string {
+  const saved = restoreSnapshot({score,project},{recover:true});
+  if (saved.recovered) return saved.score;
+  return restoreSnapshot({score,project:saved.project}).project.score;
+}
 export function edit(score:string): string {
   const project = createProject(score);
   const rule = {id:'clave',part:'drums',lane:'cl',from:1,to:4,hits:3,steps:7};
