@@ -1,5 +1,5 @@
 // Resolves through package.json, the way an app that installed the package does.
-import {compileSheet, createPlayer, parseTrack, type LivePlayer} from 'tunebuild';
+import {compileSheet, createPlayer, parseTrack, perform, type LivePlayer} from 'tunebuild';
 import {createVoices, planSpeech, presets, type Take} from 'tunebuild/voice';
 import {renderLine} from 'tunebuild/voice/render';
 import {render, encodeWav} from 'tunebuild/render';
@@ -19,7 +19,7 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   return [player, take];
 }
 
-import {directEdit, applyAttack, createProject, setPattern, patternGrid, inspectAttacks, serializeProject, automateSection} from 'tunebuild/edits';
+import {directEdit, applyAttack, createProject, setPattern, patternGrid, inspectAttacks, serializeProject, automateSection, encodeProjectFile, decodeProjectFile} from 'tunebuild/edits';
 export function edit(score:string): string {
   const project = createProject(score);
   const rule = {id:'clave',part:'drums',lane:'cl',from:1,to:4,hits:3,steps:7};
@@ -29,5 +29,31 @@ export function edit(score:string): string {
   const preview = applyAttack(draft, {...where, step:cells[0].step, velocity:48});
   const next = directEdit(preview.project,'rotate the clave one step later');
   const mix = automateSection(next?.project ?? draft, {part:'drums',section:0,parameter:'pan',start:0,end:20});
-  return patternGrid(rule, score).length ? serializeProject(mix) : score;
+  const reopened = decodeProjectFile(encodeProjectFile(mix));
+  return patternGrid(rule, score).length ? serializeProject(reopened.project) : score;
+}
+
+// Check narrow entry points from a consuming project.
+import {createPlayer as playerOnly, type SheetPlan} from 'tunebuild/player';
+import {parseSheet, vocabulary, compileSheetDetailed, type SheetChange, type LiveOptions} from 'tunebuild/sheet';
+// @ts-expect-error Only the root and player modules provide playback.
+import {createPlayer as badPlayer} from 'tunebuild/sheet';
+// @ts-expect-error The player bundle omits the sheet compiler.
+import {compileSheet as badCompiler} from 'tunebuild/player';
+
+const options: LiveOptions = {loop: true};
+const player: LivePlayer = playerOnly(options);
+const plan: SheetPlan = parseSheet('A\nlofi\n-\nverse 4 5').plan;
+const known: boolean = vocabulary.words.role.has('verse');
+const instrument: string = vocabulary.instruments[0].id;
+void [player, plan, known, instrument, badPlayer, badCompiler];
+
+const changes: SheetChange[] = compileSheetDetailed('A\nlofi\n-\nverse 33 5', {
+  measure: ({score}) => perform(parseTrack(score)).sections
+}).changes;
+for (const change of changes) {
+  if (change.field === 'bars') {
+    const applied: number = change.applied;
+    void applied;
+  }
 }

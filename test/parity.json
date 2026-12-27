@@ -1,0 +1,50 @@
+{
+  "requests": [
+    [
+      "solo piano at 80 bpm, no drums",
+      "2aa965f190e7f46f03b4fb8845f00dde4dfd497d5de429fc84db0a51770e7fbe"
+    ],
+    [
+      "eight-bar lofi loop at 80 bpm with Rhodes and brushes",
+      "1979b51222d7125dcab17b5d60b089ed75723a4cb9a11d30c02e574a6365d677"
+    ],
+    [
+      "passacaglia",
+      "29e6d454feab788960ca09d6e397754ff26b9b49d2ef8307d31a89ce57d22878"
+    ],
+    [
+      "karsilama 9/8",
+      "ef26d2aad72d59c464009c704cca6260952f566a3e3f9105583d6f6307c15d71"
+    ],
+    [
+      "jazz trio without drums at 85 bpm",
+      "9a448cb72e982afb8e430b2b2a66c0a05a4d116b32d267fa07fc3dbf4d359772"
+    ],
+    [
+      "drums enter after four bars, techno at 120 bpm",
+      "de1ced4c8f4987c0969ab086d37be7e9e6585e8f46014157fb66837843d48835"
+    ],
+    [
+      "bright and fast with harp",
+      "52cde300d2e07683ff181b48b038a5849eed3dc91b2ba7bd1d7d5afdfc209641"
+    ]
+  ],
+  "sheets": [
+    [
+      "A\njig\n-\nverse 4 6 dbcl",
+      "271b5483612a87a035e555bc697b70f5bffdff77a710302f7dd6ad335a3da517"
+    ],
+    [
+      "A\nlofi\nb:sub\nverse 33 5 b",
+      "a0e72e143b4c91ee075be1d92a0062536ad6132d3036d2e837098d3cfd599dda"
+    ],
+    [
+      "B\npassacaglia\n-\nverse 8 6 bcl +ground-bass\nverse 8 5 bcl +ground-bass",
+      "519432117827a7f7f8e812538cb9edd10c3fe944894d5b6ba121b0126d5ffb86"
+    ],
+    [
+      "C\nlofi.7+jazz.3 82 Dm warm7\nd:brushes b:ubass c:epiano l:sax\nintro 4 3 cd\nchorus 8 8 cdbl ~state\noutro 4 2 c >fade",
+      "03900edf46355279e79088ec607ea8d0d4348f86000d39e72b31370af36bfddf"
+    ]
+  ]
+}
