@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {composer} from './composer.mjs';
+import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
@@ -7,7 +7,8 @@ import {gzipSync} from 'node:zlib';
 const root = new URL('../', import.meta.url).pathname, out = root + 'dist/';
 rmSync(out, {recursive: true, force: true});
 mkdirSync(out);
-const shared = {plugins: [composer], bundle: true, minify: true, target: ['es2022', 'safari16.4'], charset: 'utf8', legalComments: 'none', logLevel: 'warning', absWorkingDir: root};
+const engine = fileURLToPath(new URL('.', import.meta.resolve('vapor-music/package.json')));
+const shared = {alias: {'#engine': engine}, bundle: true, minify: true, target: ['es2022', 'safari16.4'], charset: 'utf8', legalComments: 'none', logLevel: 'warning', absWorkingDir: root};
 const mit = '/*! tunebuild, MIT. https://tune.build/sdk */';
 const fsl = '/*! tunebuild voice. Adapter MIT. Contains Voxel ' + readFileSync(root + 'vendor/voxel/REVISION', 'utf8').slice(0, 12) + ', FSL-1.1-MIT. https://tune.build/sdk */';
 const cmu = readFileSync(root + 'vendor/voxel/cmudict-LICENSE', 'utf8');

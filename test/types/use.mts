@@ -1,5 +1,5 @@
 // Resolves through package.json, the way an app that installed the package does.
-import {compileSheet, createPlayer, parseTrack, type LivePlayer} from 'tunebuild';
+import {compileSheet, createPlayer, parseTrack, perform, type LivePlayer} from 'tunebuild';
 import {createVoices, planSpeech, presets, type Take} from 'tunebuild/voice';
 import {renderLine} from 'tunebuild/voice/render';
 import {render, encodeWav} from 'tunebuild/render';
@@ -17,4 +17,29 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   take.set({breath: open + samples.length, volume: 1});
   void [render, encodeWav];
   return [player, take];
+}
+
+// Check narrow entry points from a consuming project.
+import {createPlayer as playerOnly, type SheetPlan} from 'tunebuild/player';
+import {parseSheet, vocabulary, compileSheetDetailed, type SheetChange, type LiveOptions} from 'tunebuild/sheet';
+// @ts-expect-error Only the root and player modules provide playback.
+import {createPlayer as badPlayer} from 'tunebuild/sheet';
+// @ts-expect-error The player bundle omits the sheet compiler.
+import {compileSheet as badCompiler} from 'tunebuild/player';
+
+const options: LiveOptions = {loop: true};
+const player: LivePlayer = playerOnly(options);
+const plan: SheetPlan = parseSheet('A\nlofi\n-\nverse 4 5').plan;
+const known: boolean = vocabulary.words.role.has('verse');
+const instrument: string = vocabulary.instruments[0].id;
+void [player, plan, known, instrument, badPlayer, badCompiler];
+
+const changes: SheetChange[] = compileSheetDetailed('A\nlofi\n-\nverse 33 5', {
+  measure: ({score}) => perform(parseTrack(score)).sections
+}).changes;
+for (const change of changes) {
+  if (change.field === 'bars') {
+    const applied: number = change.applied;
+    void applied;
+  }
 }

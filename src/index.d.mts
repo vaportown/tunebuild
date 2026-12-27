@@ -21,6 +21,19 @@ export function parseSheet(text: string): {plan: SheetPlan; problems: SheetProbl
 export function formatSheet(plan: object): string;
 /** Write the notes. The same sheet and seed always give the same score. */
 export function compileSheet(text: string, options?: {seed?: number}): {score: string; plan: SheetPlan; problems: SheetProblem[]};
+// null denotes an omitted count. Preserve digits beyond JavaScript's safe integer range.
+type BarRequest = number | string | null;
+export type SheetChange =
+  | {line: number; field: 'bars'; requested: BarRequest; applied: number}
+  | {line: number; field: 'section'; requested: BarRequest; applied: null}
+  | {line: null; field: 'section'; requested: null; applied: number}
+  | {line: number; field: 'syntax'; reason: 'misplaced-bars' | 'incomplete-section'};
+/** Compare the performed sections to the source. Lines are one-based and include comments. */
+export function compileSheetDetailed(text: string, options?: {
+  seed?: number;
+  /** Return the final sections in playback order, or throw to reject the result. */
+  measure?: (result: ReturnType<typeof compileSheet>) => readonly {bars: number}[];
+}): ReturnType<typeof compileSheet> & {changes: SheetChange[]};
 /** One letter per player, as a section lists them. */
 export const seats: Readonly<Record<string, string>>;
 export const sheetLimit: number;
