@@ -26,7 +26,15 @@ try {
     getCanonicalFileName: name => name, getCurrentDirectory: () => dir, getNewLine: () => '\n',
   }));
   const checker = program.getTypeChecker();
-  for (const [name, entry] of entries) {
+  // Standalone exports must load before the optional engine is present.
+  const shared = './edits/bundler';
+  const modules = new Map();
+  for (const [name, entry] of entries.sort(([a],[b]) => Number(a === shared) - Number(b === shared))) {
+    if (name === shared) {
+      const peer = 'node_modules/vapor-music';
+      assert.equal(manifest.peerDependencies['vapor-music'], JSON.parse(readFileSync(join(peer, 'package.json'))).version);
+      cpSync(peer, join(dir, peer), {recursive:true});
+    }
     const source = program.getSourceFile(join(root, entry.types));
     const symbols = checker.getExportsOfModule(checker.getSymbolAtLocation(source));
     const values = symbols.filter(symbol => {
@@ -34,7 +42,25 @@ try {
       return target.flags & ts.SymbolFlags.Value;
     });
     const actual = await import(pathToFileURL(join(root, entry.import)));
+    modules.set(name, actual);
     assert.deepEqual(values.map(s => s.getName()).sort(), Object.keys(actual).sort(), name);
+  }
+  const standalone = modules.get('./edits'), bundler = modules.get(shared);
+  const command = modules.get('./edit-plan').parseDirection('add 3 hits in 7 on clave');
+  const score = 'v19/tempo=120/human=0/d:kit/A=bars:2;d.c:..x./form=A.A';
+  function preview(api) {
+    const original = api.createProject(score);
+    const undo = api.encodeProjectFile(original);
+    const candidate = api.applyDirection(original, command);
+    assert.notEqual(candidate.project.score, score);
+    assert.deepEqual(api.decodeProjectFile(undo).project, original);
+    assert.equal(original.score, score);
+    return api.encodeProjectFile(candidate.project);
+  }
+  assert.equal(preview(standalone), preview(bundler));
+  for (const name of ['edits.js','edit-plan.js']) {
+    assert.match(readFileSync(join(root,'dist',name),'utf8'), /^\/\*! tunebuild, MIT\./);
+    assert.ok(readFileSync(join(root,'dist','LICENSE.md'),'utf8').includes(name));
   }
 } finally {
   rmSync(dir, {recursive: true, force: true});

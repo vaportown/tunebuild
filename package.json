@@ -6,6 +6,14 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "private": true,
   "exports": {
+    "./edit-plan": {
+      "types": "./src/edit-plan.d.mts",
+      "import": "./src/edit-plan.mjs"
+    },
+    "./edits/bundler": {
+      "types": "./src/edits.d.mts",
+      "import": "./src/edits.mjs"
+    },
     "./edits": {
       "types": "./src/edits.d.mts",
       "import": "./dist/edits.js"
@@ -55,6 +63,12 @@
     "typecheck": "node test/package.mjs",
     "test": "node --test test/*.test.mjs",
     "test:browser": "node test/browser.mjs chromium && node test/browser.mjs webkit"
+  },
+  "peerDependencies": {
+    "vapor-music": "2.17.0"
+  },
+  "peerDependenciesMeta": {
+    "vapor-music": {"optional": true}
   },
   "devDependencies": {
     "esbuild": "0.25.12",

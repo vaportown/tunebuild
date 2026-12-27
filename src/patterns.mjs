@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {expandIdiom, formatTrack, instrument, lane, parseTrack, readClip, resolveScene} from 'vapor-music/track';
+import {partLayer} from './edit-plan.mjs';
 import {performanceFor} from 'vapor-music/check';
 import {validateLinks} from './attacks.mjs';
 
@@ -104,7 +105,7 @@ function player(p, rule, keep = []) {
   const kit = part.kind === 'kit';
   requireThat(kit === Boolean(rule.lane), kit ? 'Choose a drum voice.' : 'Choose a pitched part without a drum voice.');
   requireThat(kit || rule.mode !== 'hits', 'Use accents or a gate on a pitched part.');
-  const layer = kit ? 'groove' : part.id === 'lead' || part.role === 'melody' ? 'melody' : 'harmony';
+  const layer = partLayer(part);
   requireThat(!keep.includes(layer), 'Unlock ' + layer + ' before changing this pattern.');
   return part;
 }

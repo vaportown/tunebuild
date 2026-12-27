@@ -4,7 +4,7 @@ The package has two halves. Each file in `dist/` names its license on the first 
 
 | Files | License |
 | --- | --- |
-| `tunebuild.js`, `tunebuild.global.js`, `player.js`, `sheet.js`, `render.js`, `music-worker.js`, and everything in `src/` | MIT |
+| `tunebuild.js`, `tunebuild.global.js`, `player.js`, `sheet.js`, `render.js`, `edit-plan.js`, `edits.js`, `music-worker.js`, and everything in `src/` | MIT |
 | `voice.js`, `voice.global.js`, `voice-render.js`, `voice-worklet.js`, and `voice-worker.js` | The adapter is MIT. The Voxel code inside is FSL-1.1-MIT. |
 | `vendor/voxel/` | [FSL-1.1-MIT](vendor/voxel/LICENSE), copyright its authors |
 
