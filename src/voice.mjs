@@ -83,14 +83,23 @@ function build(context) {
       processorOptions: {line, voice, pcm, models: names.map(name => modelFor[name]), blend, when: begin}
     });
     node.connect(destination);
-    let done, over = false;
-    const ended = new Promise(resolve => { done = resolve; });
-    const finish = () => { if (!over) { over = true; node.disconnect(); done(); } };
-    node.port.onmessage = finish;
-    node.onprocessorerror = finish;
+    let settle, timer, stopping = false, over = false;
+    const outcome = new Promise(resolve => { settle = resolve; });
+    const ended = outcome.then(() => {});
+    // A requested stop owns the fade, including a late worklet error.
+    function finish(error) {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      node.port.onmessage = node.onprocessorerror = null;
+      node.disconnect();
+      settle(stopping ? {status: 'stopped'} : error ? {status: 'failed', error} : {status: 'completed'});
+    }
+    node.port.onmessage = ({data}) => { if (data === 'ended') finish(); };
+    node.onprocessorerror = () => finish(new Error('The voice processor stopped. Try playing again.'));
     let index = 0;
     return {
-      node, ended, guesses, startsAt: begin, seconds: timeline.seconds, phones: timeline.phones,
+      node, ended, outcome, guesses, startsAt: begin, seconds: timeline.seconds, phones: timeline.phones,
       get playing() { return !over; },
       /** Seconds into the line, on the context's clock. */
       get time() { return Math.max(0, Math.min(timeline.seconds, context.currentTime - begin)); },
@@ -106,7 +115,14 @@ function build(context) {
       set(changes) { node.port.postMessage({voice: changes}); },
       /** Crossfade from the first model (0) to the compared one (1). */
       blend(value) { node.port.postMessage({blend: Math.max(0, Math.min(1, value))}); },
-      stop() { node.port.postMessage({stop: true}); setTimeout(finish, 60); return ended; }
+      stop() {
+        if (!over && !stopping) {
+          stopping = true;
+          timer = setTimeout(finish, 60);
+          node.port.postMessage({stop: true});
+        }
+        return ended;
+      }
     };
   }
   return {

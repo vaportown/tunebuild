@@ -1,6 +1,6 @@
 // Resolves through package.json, the way an app that installed the package does.
 import {compileSheet, createPlayer, parseTrack, perform, type LivePlayer} from 'tunebuild';
-import {createVoices, planSpeech, presets, type Take} from 'tunebuild/voice';
+import {createVoices, planSpeech, presets, type Take, type TakeOutcome} from 'tunebuild/voice';
 import {renderLine} from 'tunebuild/voice/render';
 import {render, encodeWav} from 'tunebuild/render';
 
@@ -11,6 +11,10 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   const tempo: number = parseTrack(score).tempo;
   const phrase = await (await createVoices(context)).prepare('Hi.', {voice: {...presets.low, breath: tempo / 200}});
   const take = phrase.play({when: context.currentTime + .1});
+  const ended: Promise<void> = take.ended;
+  const outcome: TakeOutcome = await take.outcome;
+  if (outcome.status === 'failed') throw outcome.error;
+  await ended;
   const open: number = take.phone()?.open ?? 0;
   const samples: Float32Array = renderLine(planSpeech('Hi.').line);
   // @ts-expect-error a model that does not exist

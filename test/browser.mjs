@@ -64,6 +64,7 @@ try {
       const phone = take.phone();
       const ipa = text => JSON.stringify(tunevoice.planSpeech(text).line);
       await take.ended;
+      if ((await take.outcome).status !== 'completed') throw Error('The voice did not finish.');
       window.result = {revision: cue.revision, playing: player.playing, phone: phone?.symbol, ended: !take.playing, ipa: ipa('/ˈtʃɜ˞tʃ/')};
       player.dispose();
     } catch (error) { window.result = {error: error.message}; }
