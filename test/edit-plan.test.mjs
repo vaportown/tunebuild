@@ -52,3 +52,22 @@ test('Harmony protects accompaniment events and the chart independently of instr
   }
   assert.equal(partLayer({kind:'kit', id:'lead', role:'drums'}), 'groove');
 });
+
+test('a note edit changes only the protected layer that owns its part', () => {
+  const parts = [
+    {id:'drums', kind:'kit', inst:'kit'},
+    {id:'lead', kind:'pitched', inst:'piano'},
+    {id:'bass', kind:'pitched', inst:'sub'},
+  ];
+  const events = parts.map((_, part) => ({part, section:0, beat:0, pitch:60, t:0, d:1, vel:90}));
+  const before = {parts, events, sections:[]};
+  const layers = ['groove', 'melody', 'harmony'];
+  for (const [index, layer] of layers.entries()) {
+    for (const field of ['beat','pitch','t','d','vel']) {
+      const after = structuredClone(before);
+      after.events[index][field] += 1;
+      assert.deepEqual(protectedChanges(before, after, [...layers, 'instruments']), [layer], field);
+      assert.deepEqual(protectedChanges(before, after, layers.filter(key => key !== layer)), [], field);
+    }
+  }
+});

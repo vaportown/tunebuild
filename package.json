@@ -58,6 +58,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "test:mutations": "node tools/mutations.mjs",
     "build": "node tools/build.mjs",
     "reference": "node tools/reference.mjs",
     "typecheck": "node test/package.mjs",
