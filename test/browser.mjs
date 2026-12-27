@@ -2,10 +2,28 @@
 //   node test/browser.mjs [chromium|webkit]
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFileSync, existsSync} from 'node:fs';
+import {readFileSync, existsSync, realpathSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import * as playwright from 'playwright-core';
 
 const kind = process.argv[2] ?? 'chromium', dist = new URL('../dist/', import.meta.url);
+assert.ok(kind === 'chromium' || kind === 'webkit', 'Choose Chromium or WebKit.');
+const {registry, server} = createRequire(import.meta.url)('playwright-core/lib/coreBundle');
+const shell = kind === 'chromium' ? 'chromium-headless-shell' : 'webkit';
+const executable = registry.registry.findExecutable(shell).executablePathOrDie();
+assert.equal(realpathSync(executable), executable, 'Use the provisioned browser without symlinks.');
+assert.ok(!executable.includes('Google Chrome.app/'), 'Use the provisioned Playwright browser.');
+const options = {headless: true};
+if (kind === 'chromium') {
+  // Keep Playwright's headless mute setting and merge its feature list into one switch.
+  const runtime = server.createPlaywright({sdkLanguage: 'javascript', isInternalPlaywright: true});
+  const defaults = await runtime.chromium.defaultArgs(options, false, '');
+  const switches = defaults.filter(a => a.startsWith('--disable-features='));
+  assert.equal(switches.length, 1);
+  assert.ok(defaults.includes('--mute-audio'));
+  const features = new Set([...switches[0].split('=')[1].split(','), 'PaintHolding', 'MacAppCodeSignClone']);
+  Object.assign(options, {chromiumSandbox: true, ignoreDefaultArgs: switches, args: ['--disable-features=' + [...features].join(',')]});
+}
 const listen = handler => new Promise(resolve => { const s = createServer(handler).listen(0, '127.0.0.1', () => resolve([s, 'http://127.0.0.1:' + s.address().port])); });
 const [cdn, sdk] = await listen((req, res) => {
   const file = new URL('.' + req.url, dist);
@@ -13,9 +31,12 @@ const [cdn, sdk] = await listen((req, res) => {
   res.writeHead(200, {'content-type': 'text/javascript', 'access-control-allow-origin': '*'}).end(readFileSync(file));
 });
 const [site, page0] = await listen((req, res) => res.writeHead(200, {'content-type': 'text/html'}).end('<!doctype html><button id=go>go</button>'));
-const browser = await playwright[kind].launch({args: kind === 'chromium' ? ['--mute-audio'] : []});
+let browser, context;
 try {
-  const page = await browser.newPage(), errors = [];
+  browser = await playwright[kind].launch(options);
+  console.log(kind, executable, browser.version());
+  context = await browser.newContext();
+  const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(page0);
   for (const [rate, mode] of [[24000, 'speech'], [44100, 'speech'], [48000, 'speech'], [48000, 'song'], [24000, 'live']]) {
@@ -48,26 +69,33 @@ try {
   await page.addScriptTag({url: sdk + '/voice.global.js'});
   assert.deepEqual(errors, []);
   await page.evaluate(() => { document.getElementById('go').onclick = async () => {
+    let context, player;
     try {
+      // Mute live output in both engines. The offline measurements above keep full gain.
+      context = new AudioContext();
+      const destination = context.createGain();
+      destination.gain.value = 0;
+      destination.connect(context.destination);
       const sheet = 'Test\nchiptune 140 C\nd:chipkit b:sub l:square\nverse 4 6 dbl\nchorus 4 9 dbl';
-      const player = tunebuild.createPlayer({loop: true}), {score} = tunebuild.compileSheet(sheet, {seed: 2});
+      player = tunebuild.createPlayer({loop: true, destination});
+      const {score} = tunebuild.compileSheet(sheet, {seed: 2});
       await player.play(score);
       const {text} = tunebuild.compose({prompt: 'solo piano, no drums, 80 bpm', seed: 1});
       const cue = await player.edit(text);
-      const context = new AudioContext(), voices = await tunevoice.createVoices(context);
+      const voices = await tunevoice.createVoices(context);
       const controller = new AbortController();
       const cancelled = voices.prepare('Cancel this.', {signal: controller.signal});
       controller.abort();
       if ((await cancelled.catch(e => e.name)) !== 'AbortError') throw Error('Preparation was not cancelled.');
-      const take = (await voices.prepare('Ready.')).play();
+      const take = (await voices.prepare('Ready.')).play({destination});
       await new Promise(r => setTimeout(r, 450));
       const phone = take.phone();
       const ipa = text => JSON.stringify(tunevoice.planSpeech(text).line);
       await take.ended;
       if ((await take.outcome).status !== 'completed') throw Error('The voice did not finish.');
       window.result = {revision: cue.revision, playing: player.playing, phone: phone?.symbol, ended: !take.playing, ipa: ipa('/ˈtʃɜ˞tʃ/')};
-      player.dispose();
     } catch (error) { window.result = {error: error.message}; }
+    finally { player?.dispose(); await context?.close(); }
   }; });
   await page.click('#go');
   await page.waitForFunction(() => window.result, null, {timeout: 45000});
@@ -77,4 +105,10 @@ try {
   console.log(kind, JSON.stringify(result).slice(0, 200));
   assert.ok(result.playing && result.ended && result.phone && result.revision === 2, JSON.stringify(result));
   assert.deepEqual(errors, []);
-} finally { await browser.close(); cdn.close(); site.close(); }
+} finally {
+  try { await context?.close(); }
+  finally {
+    try { await browser?.close(); }
+    finally { cdn.close(); site.close(); }
+  }
+}

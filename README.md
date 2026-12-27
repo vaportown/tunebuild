@@ -80,7 +80,9 @@ await take.ended
 song.play({destination: pannerNode})
 ```
 
-Prepare clips up to 30 seconds long. Call `play` again to reuse the audio. For a choir, give each part the same `when` in context seconds. Pass an `AbortSignal` as `signal` to cancel preparation. Calling `take.set` switches to the live model for the rest of the clip. Use `speak`, `sing`, or `choir` for live synthesis from the start.
+For songs, `voices.prepare` and `renderLine` use Voxel’s studio singer by default for up to 30 seconds, including lead time and rests. Longer songs use the standard singer. Both run on the CPU.
+
+Call `play` again to reuse the audio. For a choir, give each part the same `when` in context seconds. Pass an `AbortSignal` as `signal` to cancel preparation. Calling `take.set` switches to the live model for the rest of the clip. Use `speak`, `sing`, or `choir` for live synthesis from the start.
 
 [The spatial example](examples/spatial.js) places a speaker with a `PannerNode` and moves its mouth. The voice speaks English. It is an experiment, and [some words are hard to make out](https://github.com/vaportown/voxel#compare-with-kokoro).
 
