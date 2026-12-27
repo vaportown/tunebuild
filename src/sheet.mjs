@@ -11,11 +11,11 @@
 //   chorus 8 8 cdbl ~state
 //   outro 4 2 c >fade
 
-import {composeFromPlan, normalizePlan, planSchema, styles} from 'vapor-music/compose';
+import {composeFromPlan, normalizePlan, planSchema, styles} from './composer/index.mjs';
 import {instruments} from 'vapor-music/track';
 import {defaultMeter} from './recipes.mjs';
 
-export {compose, composeFromPlan, generate, interpret, styleNames, styles, planSchema} from 'vapor-music/compose';
+export {compose, composeFromPlan, generate, interpret, styleNames, styles, planSchema} from './composer/index.mjs';
 
 const p = planSchema.properties, s = p.sections.items.properties;
 const words = {
