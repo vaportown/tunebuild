@@ -6,6 +6,10 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "private": true,
   "exports": {
+    "./edits": {
+      "types": "./src/edits.d.mts",
+      "import": "./dist/edits.js"
+    },
     ".": {
       "types": "./src/index.d.mts",
       "import": "./dist/tunebuild.js"
