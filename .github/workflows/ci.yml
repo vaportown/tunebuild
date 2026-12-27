@@ -10,7 +10,10 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    # 2026-12-27, provisional. Ubuntu 24.04 rejected sandboxed Chromium
+    # before page load in job 161255139109. Use one standard Mac runner
+    # for the same checks, including both pinned browsers.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
