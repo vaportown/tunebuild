@@ -32,9 +32,16 @@ export interface PlayOptions {
   when?: number;
 }
 export interface SpeechOptions {seconds?: number; weights?: Record<string, number>; [option: string]: unknown}
+export type TakeOutcome =
+  | {status: 'completed'}
+  | {status: 'stopped'}
+  | {status: 'failed'; error: Error};
 export interface Take {
   readonly node: AudioWorkletNode;
+  /** Resolves after teardown, including stops and processor failures. */
   readonly ended: Promise<void>;
+  /** Resolves once with the reason playback ended. */
+  readonly outcome: Promise<TakeOutcome>;
   readonly playing: boolean;
   /** Words read from spelling alone. */
   readonly guesses: string[];
