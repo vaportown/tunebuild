@@ -57,3 +57,15 @@ for (const change of changes) {
     void applied;
   }
 }
+
+import {parseDirection, protectedChanges, partLayer, type Layer} from 'tunebuild/edit-plan';
+import {applyDirection} from 'tunebuild/edits/bundler';
+const direction = parseDirection('add 3 hits in 7 on clave');
+if (direction) {
+  const score = 'v19/tempo=120/human=0/d:kit/A=bars:2;d.c:..x./form=A.A';
+  const next = applyDirection(score, direction);
+  const before = perform(parseTrack(score));
+  const layer: Layer = partLayer(before.parts[0]);
+  const changed: Layer[] = protectedChanges(before, perform(parseTrack(next.project.score)), [layer]);
+  void changed;
+}

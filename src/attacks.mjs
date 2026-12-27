@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {expandIdiom, formatTrack, instrument, lane as laneId, readClip, resolveScene} from 'vapor-music/track';
+import {partLayer} from './edit-plan.mjs';
 import {performanceFor} from 'vapor-music/check';
 
 const requireEdit = (ok, message) => { if (!ok) throw new RangeError(message); };
@@ -24,7 +25,7 @@ function select(p, {bar,part,lane}, keep = []) {
   requireEdit(seat && ['kit','pitched'].includes(seat.kind), 'Choose a drum kit or a pitched part.');
   const pitched = seat.kind === 'pitched';
   requireEdit(pitched ? !lane : typeof lane === 'string' && !!laneId(lane), 'Choose one drum voice for a kit and no drum voice for pitched notes.');
-  const layer = !pitched ? 'groove' : part === 'lead' || seat.role === 'melody' ? 'melody' : 'harmony';
+  const layer = partLayer(seat);
   requireEdit(Array.isArray(keep) && !keep.includes(layer), 'Unlock ' + layer + ' to change this part.');
   return {bar,part,lane:pitched ? undefined : laneId(lane),seat,section,pitched};
 }

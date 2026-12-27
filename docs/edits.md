@@ -24,6 +24,25 @@ console.log(notes.events.length, notes.events.filter(e => e.lane === 'cl').lengt
 
 Expect 165 played notes, including 13 clave hits. The edited clap starts at 7.524 seconds. Save `file` as UTF-8 text with a `.tunebuild` extension to continue in the browser. Use `midi` for the played notes. The score alone can play the same notes but cannot recover the clock, overrides, and links.
 
+## Route a local edit
+
+Use `tunebuild/edit-plan` to recognize a whole request before loading the editor. It has no engine dependency. Only a `null` result leaves the request unhandled. A locked part or a missing target produces an error when you apply a recognized direction. Show that error and keep the current project.
+
+```js
+import {parseDirection} from 'tunebuild/edit-plan'
+
+async function preview(project, request, keep) {
+  const direction = parseDirection(request)
+  if (!direction) return null
+  const {applyDirection} = await import('tunebuild/edits')
+  return applyDirection(project, direction, {keep})
+}
+```
+
+If your bundler already resolves `vapor-music` 2.17.0, import `tunebuild/edits/bundler` to share that copy. The standalone `tunebuild/edits` includes its own engine. Browser hosts can serve `edit-plan.js` and `edits.js` from `dist/`.
+
+Use `partLayer(playedPart)` and `protectedChanges(before, after, keep)` from `tunebuild/edit-plan` to check a variation. Pass the two performances and the layers to preserve. The result lists the protected layers that changed. `groove` covers kits. `melody` covers the lead and other melody voices. `harmony` covers the chord chart and accompaniment, including bass. `instruments` protects the instrument choices separately.
+
 ## Choose an edit
 
 | Operation | What the caller controls |

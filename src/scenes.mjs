@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {formatTrack} from 'vapor-music/track';
+import {partLayer} from './edit-plan.mjs';
 import {performanceFor} from 'vapor-music/check';
 import {describeSound} from 'vapor-music/audio';
 import {openProject, rebaseProject} from './patterns.mjs';
@@ -44,7 +45,7 @@ function occurrence(track, section) {
 export function automateSection(project, {part, section, parameter, start, end = start, keep = []}) {
   const before = openProject(project);
   const {p, player, sections} = inspect(before.score, part);
-  const layer = player.kind === 'kit' ? 'groove' : player.id === 'lead' || player.role === 'melody' ? 'melody' : 'harmony';
+  const layer = partLayer(player);
   requireMix(!keep.includes(layer), 'Unlock ' + layer + ' before changing this part.');
   requireMix(!keep.includes('instruments'), 'Unlock instruments before changing the mix.');
   requireMix(Number.isInteger(section) && sections[section], 'Choose a section in this song.');
