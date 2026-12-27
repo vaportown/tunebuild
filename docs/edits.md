@@ -66,4 +66,6 @@ Store the whole project for Undo, even when an edit leaves the score unchanged. 
 
 `decodeProjectFile` checks the stored rules against the score. With `{recover:true}`, an incompatible rule can return a playable snapshot marked `recovered`. Keep the source file and offer a separate save. A malformed wrapper or unplayable snapshot fails.
 
+If your app stores the score alongside the project, call `restoreSnapshot({score, project}, {recover:true})` after loading both. You get `{project}` when the rules and links reproduce the saved score, or `{score, recovered:true}` when only the saved notes can play. Omit `recover` to reject incompatible editing data. Retry a failed download before attempting recovery.
+
 Run `node tools/check-patterns.mjs` after building to compare drum, accent, and gate edits across 150 styles and three seeds. The report separates changed scores, unchanged performances, absent targets, and refused edits.

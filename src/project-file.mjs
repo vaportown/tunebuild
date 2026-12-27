@@ -29,22 +29,28 @@ export function encodeProjectFile(project,{keep=[],from=null} = {}) {
   return content;
 }
 
-/** Recover only a playable snapshot. Never return rules or links from
- * a project that cannot reproduce its own score. */
-export function decodeProjectFile(content,{recover=false} = {}) {
+/** Restore a saved project against the accepted score. Recovery can
+ * discard incompatible editing data, never substitute a different score. */
+export function restoreSnapshot({score,project},{recover=false} = {}) {
+  if (typeof score !== 'string') throw invalid();
+  const p = performanceFor(score);
+  if (!Number.isFinite(p.seconds) || p.seconds <= 0 || !p.events.some(e => e.vel > 0 && e.d > 0))
+    throw new RangeError('Choose a project with a playable score.');
+  try {
+    const opened = openProject(project);
+    if (opened.score !== score) throw new RangeError('The saved rules disagree with the song.');
+    return {project:opened};
+  } catch (error) {
+    if (recover !== true) throw error;
+    return {score,recovered:true};
+  }
+}
+
+export function decodeProjectFile(content,options) {
   checkSize(content);
   let file;
   try { file = JSON.parse(content); } catch { throw invalid(); }
   if (file?.format !== format || Object.keys(file).length !== 4 || typeof file.project?.score !== 'string') throw invalid();
   const meta = metadata(file.keep,file.from);
-  const {score} = file.project;
-  const p = performanceFor(score);
-  if (!Number.isFinite(p.seconds) || p.seconds <= 0 || !p.events.some(e => e.vel > 0 && e.d > 0))
-    throw new RangeError('Choose a project with a playable score.');
-  try {
-    return {project:openProject(file.project),...meta};
-  } catch (error) {
-    if (recover !== true) throw error;
-    return {score,...meta,recovered:true};
-  }
+  return {...restoreSnapshot({score:file.project.score,project:file.project},options),...meta};
 }

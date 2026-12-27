@@ -2,18 +2,24 @@
 import type {PatternProject} from './patterns.mjs';
 
 export type ProjectLock = 'melody' | 'harmony' | 'groove' | 'instruments';
-export interface ProjectFile {
+interface RestoredSnapshot {
   project: PatternProject;
-  keep: ProjectLock[];
-  from: string | null;
   recovered?: false;
 }
-export interface RecoveredProjectFile {
+interface RecoveredSnapshot {
   score: string;
-  keep: ProjectLock[];
-  from: string | null;
   recovered: true;
 }
+interface Metadata {
+  keep: ProjectLock[];
+  from: string | null;
+}
+export interface ProjectFile extends RestoredSnapshot, Metadata {}
+export interface RecoveredProjectFile extends RecoveredSnapshot, Metadata {}
+
+type Snapshot = {score: string; project: unknown};
+export function restoreSnapshot(snapshot: Snapshot, options?: {recover?: false}): RestoredSnapshot;
+export function restoreSnapshot(snapshot: Snapshot, options: {recover?: boolean}): RestoredSnapshot | RecoveredSnapshot;
 
 export function encodeProjectFile(project: PatternProject, options?: {
   keep?: readonly string[];

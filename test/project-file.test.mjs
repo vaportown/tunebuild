@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProject, directEdit, encodeProjectFile, decodeProjectFile} from '../src/edits.mjs';
+import {createProject, directEdit, encodeProjectFile, decodeProjectFile, restoreSnapshot} from '../src/edits.mjs';
 
 const score = 'v19/tempo=120/human=0/d:kit/A=bars:2;d.c:..x./form=A.A';
 const format = 'tunebuild/project-1';
@@ -10,6 +10,23 @@ const from = 'studio/second-pass/first-take';
 const base = createProject(score);
 const file = {format,project:base,keep,from};
 const decode = (f,recover=false) => decodeProjectFile(JSON.stringify(f),{recover});
+
+test('a shelf snapshot restores only rules that reproduce its separately saved score', () => {
+  const changed = directEdit(base,'delay the last clap in bar 4 by 24 ms').project;
+  const project = directEdit(changed,'add a 3-in-7 clave').project;
+  const row = JSON.parse(JSON.stringify({score:project.score,project}));
+  assert.ok(project.links.length && project.rules.length);
+  assert.deepEqual(restoreSnapshot(row),{project});
+  for (const rejected of [base,{...project,version:99}]) {
+    const stale = {...row,project:rejected};
+    assert.throws(() => restoreSnapshot(stale), RangeError);
+    assert.deepEqual(restoreSnapshot(stale,{recover:true}),{score:row.score,recovered:true});
+    assert.equal(stale.project,rejected);
+  }
+  for (const bad of ['broken',score.replace('..x.','....')]) {
+    assert.throws(() => restoreSnapshot({...row,score:bad},{recover:true}), RangeError);
+  }
+});
 
 test('the client format round-trips an edited take, locks, a local exception, and a dormant rest', () => {
   const changed = directEdit(base,'delay the last clap in bar 4 by 24 ms').project;
