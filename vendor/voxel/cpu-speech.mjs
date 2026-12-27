@@ -1,7 +1,7 @@
-import english from "./english-speech.mjs";
+import english, { englishEnsemble } from "./english-speech.mjs";
 import { createSpeechRenderer } from "./speech-engine.mjs";
 
-const render = createSpeechRenderer(english);
+const render = createSpeechRenderer(english, englishEnsemble());
 
 import { finish } from './finish.mjs';
 import { plan } from './plan.mjs';
