@@ -366,6 +366,11 @@ export function openProject(input) {
     input = JSON.parse(input);
   }
   requireThat(input?.version === 1, 'Choose a version 1 tunebuild project.');
+  // Defaults are for authoring. Missing saved fields can change a later
+  // rotation or linked edit without changing the accepted performance.
+  requireThat(Array.isArray(input.links) && Array.isArray(input.rules) && input.rules.length <= 64 &&
+    input.rules.every(r => r && ['mode','clock','rotate','every','overrides'].every(key => r[key] !== undefined)),
+    'This project is missing links or rhythm settings.');
   const project = build(input.base, input.rules, input.links);
   requireThat(project.score === input.score, 'The saved rules disagree with the score. Open the score separately to keep its notes.');
   return project;

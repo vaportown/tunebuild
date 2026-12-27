@@ -20,6 +20,14 @@ test('the client format round-trips an edited take, locks, a local exception, an
   assert.ok(project.links.length);
   const content = encodeProjectFile(project,{keep,from});
   assert.equal(content,JSON.stringify({format,project,keep,from}));
+  // The score alone cannot establish whether a dormant rest or a link
+  // was present. Never silently treat missing file fields as defaults.
+  for (const key of ['links','rotate','every','mode','clock','overrides']) {
+    const broken = JSON.parse(content);
+    delete (key === 'links' ? broken.project : broken.project.rules[0])[key];
+    assert.throws(() => decode(broken), RangeError, key);
+    assert.deepEqual(decode(broken,true),{score:project.score,keep,from,recovered:true});
+  }
   const loaded = decodeProjectFile(content);
   assert.deepEqual(loaded,{project,keep,from});
   assert.equal(encodeProjectFile(loaded.project,loaded),content);
