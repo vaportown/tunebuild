@@ -10,6 +10,7 @@ const target = fileURLToPath(new URL('../vendor/voxel/', import.meta.url));
 if (!source || source + '/' === target) throw Error('Pass a separate directory with the English runtime.');
 const files = [
   'REVISION', 'LICENSE', 'cmudict-LICENSE', 'live-english.mjs', 'lexicon.mjs',
+  'studio-singing.mjs', 'harmonics.mjs', 'releases.mjs', 'cpu/ensemble.mjs',
   'finish.mjs', 'speech.mjs', 'voice.mjs', 'cpu-speech.mjs', 'singing.mjs', 'listen.html', 'listen.mjs',
 ];
 for (const name of files) if (!existsSync(join(source, name))) throw Error('Missing ' + name);

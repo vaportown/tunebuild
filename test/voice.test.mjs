@@ -5,7 +5,17 @@ import {Resampler} from '../src/resample.mjs';
 import {planEnglish, planSpeech, planSong, mouthTimeline} from '../src/voice.mjs';
 import {renderSpeech} from '../vendor/voxel/cpu-speech.mjs';
 import {renderSinging} from '../vendor/voxel/singing.mjs';
+import {renderStudioSinging} from '../vendor/voxel/studio-singing.mjs';
+import {renderVoice} from '../vendor/voxel/voice.mjs';
 import {renderLine} from '../src/voice-render.mjs';
+
+function assertSamePcm(actual, expected) {
+  // Report the first difference without formatting a 720,000-sample diff.
+  assert.ok(actual instanceof Float32Array);
+  assert.equal(actual.length, expected.length);
+  const index = actual.findIndex((value, i) => !Object.is(value, expected[i]));
+  assert.equal(index, -1, 'PCM differs at sample ' + index);
+}
 
 function run(input, from, to, block = 128) {
   let at = 0;
@@ -31,7 +41,7 @@ test('images of the voice stay below -60 dB at 48 kHz', () => {
 test('speech and song render, repeat, and stay in range', () => {
   for (const {line} of [planSpeech('Over here, by the harbor.'), planSong('@96 C4 light E4 home G4:2 -')]) {
     const a = renderLine(line), b = renderLine(line);
-    assert.deepEqual(a, b);
+    assertSamePcm(a, b);
     assert.ok(a.some(x => Math.abs(x) > .02) && a.every(x => Number.isFinite(x) && Math.abs(x) <= 1));
   }
 });
@@ -56,7 +66,29 @@ test('the planner resolves unfamiliar words and keeps the same score for playbac
   const planned = await planEnglish(text);
   assert.deepEqual(planned.guesses, []);
   assert.ok(planSpeech(text).guesses.length > 0);
-  assert.deepEqual(renderLine(planned.line), renderSpeech(planned.line));
+  assertSamePcm(renderLine(planned.line), renderSpeech(planned.line));
   const song = planSong('@120 C4 light E4 home').line;
-  assert.deepEqual(renderLine(song), renderSinging(song));
+  assertSamePcm(renderLine(song), renderStudioSinging(song));
+});
+
+test('prepared singing includes the lead in its 30-second studio limit', () => {
+  // A rest keeps the test small while exercising the full sample clock.
+  const song = [[65, .5, 'feɪs'], [null, 29.25, '']];
+  const voice = {lead: .25, seed: 37, breath: .45, vibrato: 16};
+  const atLimit = renderLine(song, {voice});
+  assert.equal(atLimit.length, 30 * 24000);
+  assertSamePcm(atLimit, renderStudioSinging(song, voice));
+  const longer = {...voice, lead: .25 + 1 / 24000};
+  assertSamePcm(renderLine(song, {voice: longer}), renderSinging(song, longer));
+});
+
+test('explicit voice models keep their renderers and prepared singing validates controls', () => {
+  const line = [[65, .4, 'sɛt']];
+  const voice = {breath: .37, effort: .45};
+  for (const [model, contour] of [['physical', false], ['singing', 'sung']]) {
+    assertSamePcm(renderLine(line, {voice, model}), renderVoice(line, voice, contour));
+  }
+  assert.throws(() => renderLine(line, {voice: {breath: 2}}));
+  assert.throws(() => renderLine(line, {voice: {lead: -1}}));
+  assert.throws(() => renderLine(line, {model: 'unknown'}), /Choose a model/);
 });
