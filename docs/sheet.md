@@ -25,6 +25,27 @@ After who plays, a section can name its harmony (`away`), its melody (`~climax`)
 
 `parseSheet` skips a word it does not know and lists it in `problems`, so a sheet with a mistake can play. `compileSheet` needs at least one section.
 
+## Check section lengths before accepting a draft
+
+Use `compileSheetDetailed` when the number of bars matters. It compares each row with the sections that play. An overlong verse can produce a playable score with fewer bars than requested.
+
+```js
+import {compileSheetDetailed} from 'tunebuild/sheet';
+
+const sheet = 'Example\nlofi 80 C\nb:sub\nverse 33 5 b';
+const {changes} = compileSheetDetailed(sheet, {seed: 17});
+console.log(changes);
+// [{line: 4, field: 'bars', requested: 33, applied: 32}]
+```
+
+Change 33 to 4 and `changes` is empty. The result also includes `score`, `plan`, and `problems` from `compileSheet`. Lines start at 1 and count blank lines and comments.
+
+- `bars` compares the requested and played counts. An omitted count is `null`. Counts outside the safe integer range retain their digits as text.
+- `section` records a dropped row with `applied: null` or an extra section with `line: null`.
+- `syntax` identifies a misplaced count or a row ending immediately after the count.
+
+If your app already checks playback, pass `measure({score, plan, problems})` in the options. Return the measured sections in playback order, each with a `bars` count. Throw to stop compilation. This replaces the compiler’s playback pass.
+
 ## Words
 
 <!-- words:start -->

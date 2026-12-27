@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 import type {instruments} from '../dist/engine/track/index.mjs';
 
-export {compileSheet, compose, composeFromPlan, formatSheet, generate, interpret, parseSheet, planSchema,
+export {compileSheet, compileSheetDetailed, compose, composeFromPlan, formatSheet, generate, interpret, parseSheet, planSchema,
   seats, sheetLimit, styleNames, styles} from './index.mjs';
 export type {LiveCue, LiveOptions, LivePlayer, LiveSnapshot, Performance, PlayedNote, PlayedPart,
-  Section, SheetPlan, SheetProblem, Track} from './index.mjs';
+  Section, SheetChange, SheetPlan, SheetProblem, Track} from './index.mjs';
 
 /** The parser's accepted words, mood axes, key suffixes, and instruments. */
 export const vocabulary: {
