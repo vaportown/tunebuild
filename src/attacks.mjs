@@ -6,7 +6,8 @@ import {performanceFor} from 'vapor-music/check';
 
 const requireEdit = (ok, message) => { if (!ok) throw new RangeError(message); };
 const integer = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
-const ordered = numbers => [...numbers].sort((a,b) => a-b);
+const ascending = (a,b) => a-b;
+const ordered = numbers => [...numbers].sort(ascending);
 const near = (a,b) => Math.abs(a-b) < 1e-7;
 
 const position = (part,beat) => part + '/' + Math.round(beat * 1e8);
@@ -119,15 +120,17 @@ function checked(p,links) {
   if (!links.length) return [];
   // Only validation reads these steps. Edits and chord expansion mutate their own copies.
   const drums = new Map(), notes = new Map(), keys = new Set();
-  return links.map(link => {
+  // Visit holes too. A missing entry otherwise becomes null in a saved project.
+  return Array.from(links, link => {
     requireEdit(link && Array.isArray(link.except) && link.except.length <= 256 && link.bar !== link.source,
       'A link needs two distinct bars and a list of exceptions.');
-    const a = select(p,link), {part,lane,bar} = a, {source,except} = link;
+    const a = select(p,link), {part,lane,bar} = a, {source} = link;
     const key = [part,lane,Math.min(bar,source),Math.max(bar,source)].join('/');
     requireEdit(!keys.has(key), 'This link already exists.');
     keys.add(key);
+    const except = [...link.except];
     compareRows(p,a,source,except,a.pitched ? notes : drums);
-    return {part,...(lane && {lane}),bar,source,except:ordered(except)};
+    return {part,...(lane && {lane}),bar,source,except:except.sort(ascending)};
   });
 }
 
