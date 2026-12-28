@@ -23,7 +23,7 @@ export async function use(context: AudioContext): Promise<[LivePlayer, Take]> {
   return [player, take];
 }
 
-import {directEdit, applyAttack, createProject, setPattern, patternGrid, inspectAttacks, serializeProject, automateSection, encodeProjectFile, decodeProjectFile, restoreSnapshot} from 'tunebuild/edits';
+import {directEdit, applyAttack, createProject, setPattern, patternGrid, createAttackReader, inspectAttacks, serializeProject, automateSection, encodeProjectFile, decodeProjectFile, restoreSnapshot} from 'tunebuild/edits';
 export function loadSong(score: string, project: unknown): string {
   const saved = restoreSnapshot({score,project},{recover:true});
   if (saved.recovered) return saved.score;
@@ -34,7 +34,8 @@ export function edit(score:string): string {
   const rule = {id:'clave',part:'drums',lane:'cl',from:1,to:4,hits:3,steps:7};
   const draft = setPattern(project, rule);
   const where = {part:'drums',lane:'c',bar:4};
-  const {cells} = inspectAttacks(draft.score, where);
+  const read: typeof inspectAttacks = createAttackReader();
+  const {cells} = read(draft.score, where);
   const preview = applyAttack(draft, {...where, step:cells[0].step, velocity:48});
   const next = directEdit(preview.project,'rotate the clave one step later');
   const mix = automateSection(next?.project ?? draft, {part:'drums',section:0,parameter:'pan',start:0,end:20});

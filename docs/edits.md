@@ -48,6 +48,7 @@ Use `partLayer(playedPart)` and `protectedChanges(before, after, keep)` from `tu
 | Operation | What the caller controls |
 | --- | --- |
 | `inspectAttacks(score, {part, lane, bar, links})` | Read written cells, rests, ties, chord members, and how many bars share a position. Omit the drum lane on a pitched part. |
+| `createAttackReader()` | Create one reader per editor panel. Call `read(score, request)` like `inspectAttacks`. It reuses the last validated score and checks each selection and its links. |
 | `attackAtEvent(score, event)` | Resolve a performed event to its written address. Choose a voice manually if several play in unison. |
 | `applyAttack(project, request)` | Change velocity, offset in milliseconds, articulation, pitch, or length. Insert on a rest or remove a hit. Choose `hit`, `passes`, `section`, or `linked` scope. Inspect the changed and masked bars before accepting `.project`. |
 | `applyPhrase(project, request)` | Take timing, accents, articulation, both timing and accents, or whole phrases from another bar or score. Use `link` for shared repeats in one project. |

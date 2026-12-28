@@ -6,7 +6,7 @@ import {inspectAttacks, editAttack, transferPhrase} from './attacks.mjs';
 
 import {parseDirection} from './edit-plan.mjs';
 import {varyPhrase} from './vary-phrase.mjs';
-export {inspectAttacks,attackAtEvent,editAttack,transferPhrase,validateLinks} from './attacks.mjs';
+export {createAttackReader,inspectAttacks,attackAtEvent,editAttack,transferPhrase,validateLinks} from './attacks.mjs';
 export {varyPhrase} from './vary-phrase.mjs';
 export * from './patterns.mjs';
 export * from './project-file.mjs';

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {performanceFor} from 'vapor-music/check';
 import {compose} from 'vapor-music/compose';
-import {attackAtEvent, editAttack, inspectAttacks, transferPhrase, validateLinks} from '../src/attacks.mjs';
+import {attackAtEvent, createAttackReader, editAttack, inspectAttacks, transferPhrase, validateLinks} from '../src/attacks.mjs';
 
 const original = 'v19.Second-Pass/tempo=120/key=Dm/human=0/auto=off/drums:k909/bass:sub/keys:epiano/A=chords:Dm9,Gm7;drums:~house;bass:~pump;keys:~stabs/form=A.A';
 const clap = {part:'drums',lane:'c',bar:4,step:13,offset:24,velocity:48};
@@ -36,8 +36,11 @@ test('fills and generated drum builds have no selectable address, even atop a wr
   const score = 'v19/human=0/auto=off/d:kit/A=bars:1;d.s:xxxxxxxx;d.k:xxxx;into:build';
   const snare = events(score).find(e => e.lane === 's' && e.beat === 0);
   assert.throws(() => attackAtEvent(score,snare),/fill or transition/);
+  const read = createAttackReader(), address = {part:'d',lane:'k',bar:1};
+  const before = read(score,address);
   const kick = events(score).find(e => e.lane === 'k' && e.beat === 0);
   assert.deepEqual(attackAtEvent(score,kick),{part:'d',lane:'k',bar:1,step:1,voice:0});
+  assert.deepEqual(read(score,address),before);
   const fill = score.replace('build','fill');
   const hit = events(fill).find(e => e.lane !== 'k' && e.beat > 2);
   assert.throws(() => attackAtEvent(fill,hit),/fill or transition/);
@@ -210,7 +213,10 @@ test('refuse invalid inputs and edits that violate protected layers', () => {
 
 test('a voiced shorthand chord exposes relative fingers and preserves the other 151 notes', () => {
   const address = {part:'keys',bar:4,step:1,voice:1};
-  const selected = inspectAttacks(original,address).cells.filter(c => c.step === 1);
+  const read = createAttackReader();
+  read(original,clap);
+  const selected = read(original,address).cells.filter(c => c.step === 1);
+  assert.deepEqual(read(original,address),inspectAttacks(original,address));
   assert.deepEqual(selected.map(c => c.pitch),['1','2','3','4']);
   const result = editAttack(original,{...address,velocity:72});
   assert.equal(result.changed,1);
