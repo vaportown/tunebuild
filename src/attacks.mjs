@@ -93,30 +93,40 @@ function encode(steps) {
     (item.notes ? item.notes.map(n => n.written).join('+') : item.written ?? (item.hold ? '-' : '.'))).join('');
 }
 
-function compareRows(p, a, source, except) {
+function compareRows(p, a, source, except, decoded) {
   const b = select(p,{...a,bar:source});
   requireEdit(a.section.meter.join('/') === b.section.meter.join('/'), 'Link bars in the same meter.');
-  const left = row(p,a), right = row(p,b);
-  const x = decode(left.text,a.pitched), y = decode(right.text,a.pitched);
+  function steps({text}) {
+    const prior = decoded.get(text);
+    if (prior) return prior;
+    const value = decode(text,a.pitched);
+    // A single source can link to hundreds of distinct rows. Keep steps only on reuse.
+    decoded.set(text,decoded.has(text) ? value : null);
+    return value;
+  }
+  const x = steps(row(p,a)), y = steps(row(p,b));
   const skip = new Set(except);
   requireEdit(skip.size === except.length && except.every(i => integer(i,1,x.length)), 'Choose valid exception steps.');
-  requireEdit(effectiveFrame(p,a) === effectiveFrame(p,b) && x.length === y.length && x.every((s,i) =>
+  const same = x === y || x.length === y.length && x.every((s,i) =>
     near(s.at,y[i].at) && near(s.span,y[i].span) && (skip.has(i+1) ||
-      (s.rest && y[i].rest) || encode([s]) === encode([y[i]]))),
-  'These linked bars disagree. Make a separate copy or restore the shared pattern.');
+      (s.rest && y[i].rest) || encode([s]) === encode([y[i]])));
+  requireEdit(effectiveFrame(p,a) === effectiveFrame(p,b) && same,
+    'These linked bars disagree. Make a separate copy or restore the shared pattern.');
 }
 
 function checked(p,links) {
   requireEdit(Array.isArray(links) && links.length <= 512, 'Use up to 512 linked bars.');
-  const keys = new Set();
+  if (!links.length) return [];
+  // Only validation reads these steps. Edits and chord expansion mutate their own copies.
+  const drums = new Map(), notes = new Map(), keys = new Set();
   return links.map(link => {
     requireEdit(link && Array.isArray(link.except) && link.except.length <= 256 && link.bar !== link.source,
       'A link needs two distinct bars and a list of exceptions.');
-    const {part,lane,bar} = select(p,link), {source,except} = link;
+    const a = select(p,link), {part,lane,bar} = a, {source,except} = link;
     const key = [part,lane,Math.min(bar,source),Math.max(bar,source)].join('/');
     requireEdit(!keys.has(key), 'This link already exists.');
     keys.add(key);
-    compareRows(p,select(p,link),source,except);
+    compareRows(p,a,source,except,a.pitched ? notes : drums);
     return {part,...(lane && {lane}),bar,source,except:ordered(except)};
   });
 }
@@ -155,15 +165,39 @@ function reach(p,a,scope,links,step) {
     .map(s => s.startBar + a.bar - a.section.startBar);
   if (scope === 'section') return native.filter(bar => bar > a.section.startBar && bar <= a.section.startBar + a.section.bars);
   requireEdit(scope === 'linked', 'Choose this hit, its passes, this section, or linked uses.');
+  return linkedBars(p,a,links)(step);
+}
+
+// All bars in a native group already share every step. Index links between
+// groups once per request. Parallel links can have different exceptions.
+function linkedBars(p,a,links) {
   const groups = grouping(p,a);
-  const found = new Set(native);
-  const edges = links.filter(link => sameVoice(a,link) && !link.except.includes(step));
-  for (const bar of found) {
-    for (const link of edges) if (link.bar === bar || link.source === bar) {
-      for (const other of groups.get(link.bar === bar ? link.source : link.bar)) found.add(other);
-    }
+  const native = groups.get(a.bar);
+  if (!links.length) return () => native;
+  const edges = new Map(), exceptions = new Set();
+  function add(from,to,except) {
+    if (!edges.has(from)) edges.set(from,[]);
+    edges.get(from).push({to,except});
   }
-  return ordered(found);
+  links.forEach(link => {
+    if (!sameVoice(a,link)) return;
+    const left = groups.get(link.bar), right = groups.get(link.source);
+    if (left === right) return;
+    add(left,right,link.except);
+    add(right,left,link.except);
+    for (const step of link.except) exceptions.add(step);
+  });
+  function visit(step) {
+    const found = new Set([native]);
+    for (const group of found) {
+      for (const {to,except} of edges.get(group) ?? []) {
+        if (!found.has(to) && !except.includes(step)) found.add(to);
+      }
+    }
+    return ordered([...found].flat());
+  }
+  let shared;
+  return step => exceptions.has(step) ? visit(step) : (shared ??= visit());
 }
 
 const drums = {x:'normal',X:'accent',o:'ghost',r:'roll',t:'triplet',f:'flam'};
@@ -224,9 +258,7 @@ function inspect(p,request) {
   const a = select(p,request);
   const links = checked(p,request.links ?? []);
   const steps = decode(row(p,a).text,a.pitched);
-  const shared = reach(p,a,'linked',links);
-  const exceptions = new Set(links.filter(v => sameVoice(a,v)).flatMap(v => v.except));
-  const linked = step => exceptions.has(step) ? reach(p,a,'linked',links,step) : shared;
+  const linked = linkedBars(p,a,links);
   const cells = [];
   for (const [i,s] of steps.entries()) {
     const common = {step:i+1,at:s.at,span:s.span,hold:!!s.hold,rest:!!(s.rest || s.hold),linked:linked(i+1).length};
