@@ -5,40 +5,43 @@ import {startWorker} from './locate.mjs';
 // the compiled weights between lines, including repeated dialogue.
 export function renderer() {
   let worker, pending, idle;
-  const queue = [];
+  const queue = new Set();
   function pump() {
-    if (pending || !queue.length) return;
+    if (pending) return;
     clearTimeout(idle);
-    const job = pending = queue.shift();
+    if (!queue.size) {
+      if (worker) idle = setTimeout(() => { worker.terminate(); worker = null; }, 30000);
+      return;
+    }
+    const job = pending = queue.values().next().value;
+    queue.delete(job);
     try {
       worker ??= startWorker('voice-worker', import.meta.url);
-      worker.onmessage = ({data}) => finish(job, data.error ? new Error(data.error) : null, data.pcm);
-      worker.onmessageerror = worker.onerror = event => finish(job, new Error(event.message || 'The voice worker failed.'));
+      worker.onmessage = ({data}) => finish(job, data.error ? {error: new Error(data.error)} : {pcm: data.pcm});
+      worker.onmessageerror = worker.onerror = event => finish(job, {error: new Error(event.message || 'The voice worker failed.')});
       worker.postMessage(job.data);
-    } catch (error) { finish(job, error); }
+    } catch (error) { finish(job, {error}); }
   }
-  function finish(job, error, pcm) {
+  function finish(job, result) {
+    const failed = Object.hasOwn(result, 'error'); // An abort reason can be zero or null.
     job.signal?.removeEventListener('abort', job.abort);
     if (job === pending) {
       if (worker) worker.onmessage = worker.onerror = worker.onmessageerror = null;
-      if (error) { worker?.terminate(); worker = null; }
+      if (failed) { worker?.terminate(); worker = null; }
       pending = null;
-    } else {
-      const i = queue.indexOf(job);
-      if (i < 0) return;
-      queue.splice(i, 1);
-    }
-    if (error) job.reject(error);
-    else job.resolve(pcm);
-    pump();
-    if (worker && !pending) idle = setTimeout(() => { worker.terminate(); worker = null; }, 30000);
+      // Let every abort listener remove its part before starting another.
+      // A worker constructor can also fail synchronously for a whole queue.
+      queueMicrotask(pump);
+    } else if (!queue.delete(job)) return;
+    if (failed) job.reject(result.error);
+    else job.resolve(result.pcm);
   }
   return (data, signal) => new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const job = {data: structuredClone(data), signal, resolve, reject};
-    job.abort = () => finish(job, signal.reason || new DOMException('Cancelled', 'AbortError'));
+    job.abort = () => finish(job, {error: signal.reason});
     signal?.addEventListener('abort', job.abort, {once: true});
-    queue.push(job);
-    pump();
+    queue.add(job);
+    if (queue.size === 1) pump();
   });
 }
