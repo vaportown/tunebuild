@@ -31,6 +31,76 @@ test('a panel reads the current score and links, even after an invalid request o
   assert.deepEqual(read(score,selection),old);
 });
 
+test('linked bars stay in playback order when exceptions cut some paths through repeated rows', () => {
+  const score = 'v19/human=0/auto=off/d:kit/A=bars:12;d.s:x...,x...,x...,x...;d.h:x.../form=A';
+  const lane = {part:'d',lane:'s'};
+  const links = [
+    {...lane,bar:10,source:5,except:[3,2]},
+    {...lane,bar:1,source:6,except:[2,4]},
+    {...lane,bar:7,source:10,except:[3,4]},
+    {...lane,bar:3,source:9,except:[2,3,4]},
+    {...lane,bar:5,source:9,except:[2]},
+    {...lane,lane:'h',bar:4,source:1,except:[]},
+  ];
+  const project = {...createProject(score),links};
+  const original = structuredClone(project);
+  const read = createAttackReader();
+  const request = {...lane,bar:9,step:3,links};
+  const row = read(score,request);
+  assert.deepEqual(row.cells.map(c => c.linked),[9,3,6,6]);
+  assert.deepEqual(row.linked,[1,2,5,6,9,10]);
+  assert.deepEqual(read(score,{...request,bar:7,step:2}).linked,[2,3,6,7,10,11]);
+  assert.deepEqual(read(score,{...request,bar:12,step:1}).linked,[4,8,12]);
+  assert.deepEqual(read(score,{...request,links:links.toReversed()}),row);
+  const edit = applyAttack(project,{...request,action:'insert',scope:'linked',velocity:62});
+  assert.deepEqual(edit.bars,row.linked);
+  assert.deepEqual(project,original);
+  for (let bar = 1; bar <= 12; bar++) {
+    const after = read(edit.project.score,{...request,bar,links:edit.project.links});
+    assert.equal(after.cells[2].velocity,row.linked.includes(bar) ? 62 : 0);
+  }
+  assert.deepEqual(read(score,request),row);
+});
+
+test('every read checks changed edges, even redundant links and other lanes', () => {
+  const score = 'v19/human=0/auto=off/d:kit/A=bars:4;d.s:x...,x...;d.h:x.../form=A';
+  const lane = {part:'d',lane:'s'};
+  const link = {...lane,bar:1,source:2,except:[1]};
+  const links = [link,{...lane,bar:1,source:3,except:[]},{...lane,lane:'h',bar:2,source:1,except:[]}];
+  const request = {...lane,bar:1,step:1,links};
+  const read = createAttackReader();
+  const before = read(score,request);
+  assert.deepEqual(before.linked,[1,3]);
+  link.except[0] = 2;
+  assert.deepEqual(read(score,request).linked,[1,2,3,4]);
+  const different = score.replace('x...,x...', 'x...,X...');
+  assert.throws(() => read(different,request),/disagree/);
+  link.except[0] = 1;
+  assert.deepEqual(read(different,request),inspectAttacks(different,request));
+  links[1].except.push(5);
+  assert.throws(() => read(score,request),/exception steps/);
+  links[1].except.pop();
+  links[2].except.push(2,2);
+  assert.throws(() => read(score,request),/exception steps/);
+  links[2].except.length = 0;
+  link.source = 3;
+  assert.throws(() => read(score,request),/already exists/);
+  link.source = 2;
+  assert.deepEqual(read(score,request),before);
+});
+
+test('a reused row must still agree with the pitch frame in each scene', () => {
+  const score = 'v19/human=0/auto=off/bass:sub/A=chords:C;bass:1.5./B=A;bass.frame:K/form=A.A.A.B';
+  const link = bar => ({part:'bass',bar,source:bar-1,except:[]});
+  const request = {part:'bass',bar:1,links:[link(2),link(3)]};
+  const read = createAttackReader();
+  const row = read(score,request);
+  request.links.push(link(4));
+  assert.throws(() => read(score,request),/disagree/);
+  request.links.pop();
+  assert.deepEqual(read(score,request),row);
+});
+
 // Untrimmed multiset comparison. Use a distinct ordinal for each copy so
 // matching a different occurrence at either end is observable.
 function reference(before,after) {
