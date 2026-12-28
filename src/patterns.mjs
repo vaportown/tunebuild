@@ -37,7 +37,8 @@ function normalize(rule) {
   const sub = rule.lane == null || rule.lane === '' ? undefined : lane(rule.lane);
   if (rule.lane != null && rule.lane !== '') requireThat(typeof rule.lane === 'string' && sub, 'Choose a drum voice.');
   requireThat(Array.isArray(overrides) && overrides.length <= 2048, 'Keep up to 2,048 overrides per pattern.');
-  const pins = overrides.map(({bar, at, value, velocity, offset, stroke}) => {
+  const pins = Array.from(overrides, override => {
+    const {bar, at, value, velocity, offset, stroke} = override ?? {};
     requireThat(integer(bar,from,to) && Number.isFinite(at) && at >= 0 && at < 1, 'A pinned step falls outside the selected bars.');
     requireThat(value === 'hit' || value === 'rest', 'Pin a hit or a rest.');
     const pin = {bar, at, value};
