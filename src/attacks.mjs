@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {expandIdiom, formatTrack, instrument, lane as laneId, readClip, resolveScene} from 'vapor-music/track';
+import {changedEvents} from './changed-events.mjs';
 import {partLayer} from './edit-plan.mjs';
 import {performanceFor} from 'vapor-music/check';
 
@@ -201,9 +202,26 @@ function noteLength(steps,i) {
   return n;
 }
 
+/** One reader per panel. Only the last validated score can be reused.
+ * Never share a track with edits or the transition probe in attackAtEvent. */
+export function createAttackReader() {
+  let last;
+  return (score,request) => {
+    if (!last || score !== last.score) {
+      const {track,parts,sections,hands} = open(score);
+      last = {score,track,parts,sections,hands};
+    }
+    return inspect({...last,cache:new Map(),groups:new Map()},request);
+  };
+}
+
 /** Enumerate the actual subdivisions, preserving tuplets, chords and ties. */
 export function inspectAttacks(score,request) {
-  const p = open(score), a = select(p,request);
+  return inspect(open(score),request);
+}
+
+function inspect(p,request) {
+  const a = select(p,request);
   const links = checked(p,request.links ?? []);
   const steps = decode(row(p,a).text,a.pitched);
   const shared = reach(p,a,'linked',links);
@@ -394,14 +412,7 @@ export function attackAtEvent(score,event) {
 function difference(p,q,a,changes) {
   requireEdit(p.seconds === q.seconds && p.beats === q.beats && p.sections.length === q.sections.length &&
     p.sections.every((s,i) => s.bars === q.sections[i].bars), 'This edit changes the length of a section.');
-  const byKey = new Map();
   const counts = new Map();
-  const id = e => JSON.stringify([e.part,e.section,e.lane,e.beat,e.pitch,e.t,e.d,e.vel,e.ring,e.short,e.glideFrom,e.word]);
-  for (const e of p.events) {
-    const key = id(e);
-    if (!byKey.has(key)) byKey.set(key,[]);
-    byKey.get(key).push(e);
-  }
   function changed(perf,e,side) {
     const bar = barAt(perf,e);
     const edit = changes.get(bar);
@@ -414,13 +425,8 @@ function difference(p,q,a,changes) {
     if (!counts.has(bar)) counts.set(bar,[0,0]);
     counts.get(bar)[side]++;
   }
-  for (const e of q.events) {
-    if (byKey.get(id(e))?.pop()) continue;
-    const outside = changed(q,e,1);
-    if (outside) return {outside};
-  }
-  for (const events of byKey.values()) for (const e of events) {
-    const outside = changed(p,e,0);
+  for (const [side,e] of changedEvents(p.events,q.events)) {
+    const outside = changed(side ? q : p,e,side);
     if (outside) return {outside};
   }
   const bars = ordered(counts.keys());

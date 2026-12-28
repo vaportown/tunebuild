@@ -69,6 +69,8 @@ export interface AttackResult {
   links: AttackLink[];
 }
 export function validateLinks(score:string, links:readonly AttackLink[]): AttackLink[];
+/** Reuse the last validated score in a panel. Each call checks its own selection and links. */
+export function createAttackReader(): typeof inspectAttacks;
 export function inspectAttacks(score:string, request:AttackSelection): {
   cells: AttackCell[]; steps: number; pitched: boolean; linked: number[];
 };
