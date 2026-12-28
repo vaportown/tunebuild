@@ -59,12 +59,26 @@ export const models = Object.freeze(Object.keys(modelFor));
  *   const take = (await voices.prepare('Over here.')).play({destination: panner});
  */
 export function createVoices(context) {
-  if (!engines.has(context)) {
-    const ready = context.audioWorklet.addModule(moduleURL('voice-worklet', import.meta.url)).then(() => build(context));
-    ready.catch(() => engines.delete(context));
-    engines.set(context, ready);
+  if (!engines.has(context)) engines.set(context, {attempt: 0});
+  const engine = engines.get(context);
+  if (!engine.ready) {
+    engine.ready = loadWorklet(context, engine.attempt);
+    engine.ready.catch(() => { engine.ready = null; engine.attempt++; });
   }
-  return engines.get(context);
+  return engine.ready;
+}
+
+async function loadWorklet(context, attempt) {
+  const url = moduleURL('voice-worklet', import.meta.url);
+  const inline = url.startsWith('blob:');
+  // A context can remember a failed module. A fragment changes its identity
+  // without changing the request. The one-file build already has a fresh URL.
+  try {
+    await context.audioWorklet.addModule(inline || !attempt ? url : `${url}#retry-${attempt}`);
+  } finally {
+    if (inline) URL.revokeObjectURL(url);
+  }
+  return build(context);
 }
 
 function build(context) {
