@@ -5,16 +5,21 @@ const registrations = new WeakMap();
 const cancelled = () =>
   new DOMException("Voxel preparation cancelled.", "AbortError");
 
+// A context remembers its response for each module address, even a failed one.
+// After a failure, a new fragment lets the next take request the same file again.
 function register(context, url) {
   let registration = registrations.get(context);
-  if (!registration) {
-    registration = context.audioWorklet.addModule(url).catch((error) => {
-      registrations.delete(context);
+  if (!registration)
+    registrations.set(context, (registration = { failures: 0 }));
+  const { failures } = registration;
+  registration.module ??= context.audioWorklet
+    .addModule(failures ? `${url}#retry-${failures}` : url)
+    .catch((error) => {
+      registration.module = null;
+      registration.failures++;
       throw error;
     });
-    registrations.set(context, registration);
-  }
-  return registration;
+  return registration.module;
 }
 
 // One job at a time in each module worker. Cancelling an in-flight synchronous
@@ -43,7 +48,7 @@ function pool(limit, url) {
         const worker = (job.worker = idle.pop() ?? create());
 
         worker.onmessage = ({ data }) => {
-          if (data.error) finish(job, new Error(data.error));
+          if (data.error) finish(job, new Error(data.error), null, data.restart);
           else finish(job, null, data.pcm);
         };
         worker.onerror = (event) =>
@@ -86,7 +91,11 @@ function pool(limit, url) {
     }
     if (error) job.reject(error);
     else job.resolve(pcm);
-    pump();
+    // Only an active cancellation frees a slot. Let the caller finish
+    // cancelling the batch before starting a replacement in that slot.
+    if (job.signal.aborted) {
+      if (job.worker && queue.length) queueMicrotask(pump);
+    } else pump();
   }
 
   return {
