@@ -92,3 +92,21 @@ test('explicit voice models keep their renderers and prepared singing validates 
   assert.throws(() => renderLine(line, {voice: {lead: -1}}));
   assert.throws(() => renderLine(line, {model: 'unknown'}), /Choose a model/);
 });
+
+test('the built-in English voice shapes lip releases after vowel leveling on the same clock', async () => {
+  const {default: english, englishEnsemble} = await import('../vendor/voxel/english-speech.mjs');
+  const {createSpeechRenderer} = await import('../vendor/voxel/speech-engine.mjs');
+  const {finish} = await import('../vendor/voxel/finish.mjs');
+  const {shapeLipReleases} = await import('../vendor/voxel/speech-release.mjs');
+  const {plan} = await import('../vendor/voxel/plan.mjs');
+  const raw = createSpeechRenderer(english, englishEnsemble());
+  const voice = {lead: .28, seed: 73};
+  const {line} = await planEnglish('Which way is the park?');
+  const score = plan(line, voice.lead), expected = raw(line, voice);
+  finish(expected, score);
+  const dry = expected.slice();
+  shapeLipReleases(expected, score);
+  assert.ok(expected.some((x, i) => x !== dry[i]));
+  assertSamePcm(renderLine(line, {voice}), expected);
+  assertSamePcm(renderSpeech(line, voice, 'fd1'), raw(line, voice, 'fd1'));
+});
