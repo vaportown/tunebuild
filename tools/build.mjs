@@ -13,7 +13,9 @@ const mit = '/*! tunebuild, MIT. https://tune.build/sdk */';
 const fsl = '/*! tunebuild voice. Adapter MIT. Contains Voxel ' + readFileSync(root + 'vendor/voxel/REVISION', 'utf8').slice(0, 12) + ', FSL-1.1-MIT. https://tune.build/sdk */';
 const cmu = readFileSync(root + 'vendor/voxel/cmudict-LICENSE', 'utf8');
 const planner = fsl + '\n/*!\n' + cmu + '*/';
-const modules = [['edit-plan', 'edit-plan', mit], ['edits', 'edits', mit], ['index', 'tunebuild', mit], ['sheet', 'sheet', mit], ['player', 'player', mit], ['render', 'render', mit], ['music-worker', 'music-worker', mit], ['voice', 'voice', planner], ['voice-render', 'voice-render', fsl], ['voice-worklet', 'voice-worklet', fsl], ['voice-worker', 'voice-worker', fsl]];
+const texelLicense = readFileSync(root + 'vendor/texel/LICENSE', 'utf8');
+const texel = '/*! Texel, MIT. https://github.com/vaportown/texel */\n/*!\n' + texelLicense + '*/';
+const modules = [['texel', 'texel', texel], ['texel-editor', 'texel-editor', texel], ['texel-worklet', 'texel-worklet', texel], ['texel-worker', 'texel-worker', texel], ['edit-plan', 'edit-plan', mit], ['edits', 'edits', mit], ['index', 'tunebuild', mit], ['sheet', 'sheet', mit], ['player', 'player', mit], ['render', 'render', mit], ['music-worker', 'music-worker', mit], ['voice', 'voice', planner], ['voice-render', 'voice-render', fsl], ['voice-worklet', 'voice-worklet', fsl], ['voice-worker', 'voice-worker', fsl]];
 await Promise.all(modules.map(([from, to, banner]) =>
   build({...shared, entryPoints: [`src/${from}.mjs`], outfile: out + to + '.js', format: 'esm', banner: {js: banner}})));
 
@@ -37,7 +39,8 @@ for (const file of ['tunebuild.global.js', 'voice.global.js']) {
 for (const part of ['track', 'compose', 'audio', 'index.d.mts', 'check.d.mts'])
   cpSync(root + 'node_modules/vapor-music/' + part, out + 'engine/' + part, {recursive: true, filter: path => !/\.[a-z]+$/.test(path) || path.endsWith('.d.mts')});
 writeFileSync(out + 'LICENSE.md', [
-  readFileSync(root + 'LICENSE.md', 'utf8').replace('[FSL-1.1-MIT](vendor/voxel/LICENSE)', 'FSL-1.1-MIT'),
+  readFileSync(root + 'LICENSE.md', 'utf8').replace('[FSL-1.1-MIT](vendor/voxel/LICENSE)', 'FSL-1.1-MIT').replace('[MIT](vendor/texel/LICENSE)', 'MIT'),
+  '# Texel', texelLicense,
   readFileSync(root + 'vendor/voxel/LICENSE', 'utf8'), '# CMUdict', cmu
 ].join('\n'));
 const sizes = Object.fromEntries([...modules.map(item => item[1]), 'tunebuild.global', 'voice.global'].map(name => {

@@ -1,10 +1,11 @@
 # Licenses
 
-The package has two halves. Each file in `dist/` names its license on the first line.
+Each JavaScript file in `dist/` names its license on the first line.
 
 | Files | License |
 | --- | --- |
 | `tunebuild.js`, `tunebuild.global.js`, `player.js`, `sheet.js`, `render.js`, `edit-plan.js`, `edits.js`, `music-worker.js`, and everything in `src/` | MIT |
+| `texel.js`, `texel-editor.js`, `texel-worker.js`, `texel-worklet.js`, and `vendor/texel/` | [MIT](vendor/texel/LICENSE) |
 | `voice.js`, `voice.global.js`, `voice-render.js`, `voice-worklet.js`, and `voice-worker.js` | The adapter is MIT. The Voxel code inside is FSL-1.1-MIT. |
 | `vendor/voxel/` | [FSL-1.1-MIT](vendor/voxel/LICENSE), copyright its authors |
 

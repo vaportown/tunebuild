@@ -34,6 +34,13 @@
       "types": "./src/render.d.mts",
       "import": "./dist/render.js"
     },
+    "./texel-editor": "./dist/texel-editor.js",
+    "./texel-worker": "./dist/texel-worker.js",
+    "./texel-worklet": "./dist/texel-worklet.js",
+    "./texel": {
+      "types": "./src/texel.d.mts",
+      "import": "./dist/texel.js"
+    },
     "./voice": {
       "types": "./src/voice.d.mts",
       "import": "./dist/voice.js"

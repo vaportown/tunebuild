@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {readFileSync, existsSync, realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import * as playwright from 'playwright-core';
+import {checkTexel} from './texel-browser.mjs';
 
 const kind = process.argv[2] ?? 'chromium', dist = new URL('../dist/', import.meta.url);
 assert.ok(kind === 'chromium' || kind === 'webkit', 'Choose Chromium or WebKit.');
@@ -25,9 +26,11 @@ if (kind === 'chromium') {
   Object.assign(options, {chromiumSandbox: true, ignoreDefaultArgs: switches, args: ['--disable-features=' + [...features].join(',')]});
 }
 const listen = handler => new Promise(resolve => { const s = createServer(handler).listen(0, '127.0.0.1', () => resolve([s, 'http://127.0.0.1:' + s.address().port])); });
+const files = new Set();
 const [cdn, sdk] = await listen((req, res) => {
   const file = new URL('.' + req.url, dist);
   if (!existsSync(file) || req.url === '/') return res.writeHead(404).end();
+  files.add(file.pathname.split('/').at(-1));
   res.writeHead(200, {'content-type': 'text/javascript', 'access-control-allow-origin': '*'}).end(readFileSync(file));
 });
 const [site, page0] = await listen((req, res) => res.writeHead(200, {'content-type': 'text/html'}).end('<!doctype html><button id=go>go</button>'));
@@ -39,6 +42,9 @@ try {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(page0);
+  await checkTexel(page, sdk, kind);
+  for (const file of ['texel.js', 'texel-editor.js', 'texel-worker.js', 'texel-worklet.js']) assert.ok(files.has(file), file);
+  assert.deepEqual(errors, []);
   for (const [rate, mode] of [[24000, 'speech'], [44100, 'speech'], [48000, 'speech'], [48000, 'song'], [24000, 'live']]) {
     const result = await page.evaluate(async ({sdk, rate, mode}) => {
       const {createVoices, planEnglish, planSong} = await import(sdk + '/voice.js'), {renderLine} = await import(sdk + '/voice-render.js');
