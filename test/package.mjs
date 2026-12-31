@@ -46,6 +46,14 @@ try {
     assert.deepEqual(values.map(s => s.getName()).sort(), Object.keys(actual).sort(), name);
   }
   const standalone = modules.get('./edits'), bundler = modules.get(shared);
+  // Worker and worklet URLs resolve beside the public Texel module.
+  const texel = modules.get('./texel');
+  assert.deepEqual(texel.readPreset(texel.vstPreset(texel.presets[0])), texel.presets[0]);
+  for (const name of ['texel', 'texel-worker', 'texel-worklet', 'texel-editor']) {
+    const entry = manifest.exports['./' + name];
+    assert.equal(entry.import ?? entry, './dist/' + name + '.js');
+    assert.match(readFileSync(join(root, 'dist', name + '.js'), 'utf8'), /^\/\*! Texel, MIT\./);
+  }
   const command = modules.get('./edit-plan').parseDirection('add 3 hits in 7 on clave');
   const score = 'v19/tempo=120/human=0/d:kit/A=bars:2;d.c:..x./form=A.A';
   function preview(api) {

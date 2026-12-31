@@ -65,6 +65,24 @@ onShark(() => player.edit(danger)) // changes on the next downbeat
 
 Keep the sheet, seed, and SDK version fixed to reproduce a take. Change the seed to get another take with the same players and form.
 
+## Play a sound as an instrument
+
+Save the [Texel example](https://tune.build/sdk#texel) and serve it over HTTPS or localhost. For an editor with a two-octave keyboard, mount `<texel-editor></texel-editor>` and connect it in a module.
+
+```js
+import 'https://tune.build/sdk/v0/texel-editor.js'
+import {connectEditor, presets} from 'https://tune.build/sdk/v0/texel.js'
+
+const editor = connectEditor(document.querySelector('texel-editor'))
+editor.load(presets[4])
+```
+
+Hold a key to hear the Shoreline texture. Call `await editor.dispose()` when removing the editor. To play your own sound, [fit a patch](https://tune.build/texel), download the Texel JSON file, and pass the parsed object to `editor.load(patch)`.
+
+`tunebuild/texel` also provides `fit`, `render`, `vstPreset`, and `readPreset` in Node.js. The [Texel API](https://github.com/vaportown/texel) describes the three modes, file formats, and VST3 plug-in. The music and voice players do not load Texel.
+
+For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the controls and `texel-worker.js` for `fitAsync`. If your site sets a content security policy, allow `'wasm-unsafe-eval'` for scripts. A worker loaded across origins also needs `blob:` in `worker-src` and the SDK origin in `script-src`.
+
 ## Put a voice in the scene
 
 ```js
@@ -110,10 +128,12 @@ npm run typecheck
 npm run test:browser # needs Chromium and WebKit from Playwright 1.65.1
 ```
 
-The browser test compares the voice in a page with the same line rendered offline, at 24, 44.1, and 48 kHz.
+The browser tests compare voice and Texel playback against offline output at 24, 44.1, and 48 kHz.
 
 Scores and synthesis come from [Vapor Music](https://github.com/vaportown/vapor-music) 2.17.0. The English runtime in `vendor/voxel` combines [Voxel](https://github.com/vaportown/voxel) with extra pronunciations from CMUdict. `REVISION` identifies the upstream source.
 
+The Texel runtime in `vendor/texel` comes from the commit in `vendor/texel/REVISION`. Run `node tools/vendor-texel.mjs ../texel --check` with a local [Texel checkout](https://github.com/vaportown/texel) to verify the imported files. To update them, pass the full upstream commit in place of `--check`.
+
 ## License
 
-The music half is MIT. The voice half contains Voxel under FSL-1.1-MIT, which permits any purpose except a competing commercial product and becomes MIT after two years. [Read which files use which license](LICENSE.md), and keep the VocalSet credit when you ship the voice.
+The music and Texel modules are MIT. The voice modules contain Voxel under FSL-1.1-MIT, which permits any purpose except a competing commercial product and becomes MIT after two years. [Read which files use which license](LICENSE.md), and keep the VocalSet credit when you ship the voice.
