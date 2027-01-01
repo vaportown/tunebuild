@@ -41,14 +41,18 @@ function object(value, keys, name) {
     Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value, k)), name)
 }
 
+export function checkNameAndSeed(name,seed) {
+  check(typeof name === 'string' && /^[ -~]{1,31}$/.test(name) && name.trim().length, 'name')
+  check(Number.isInteger(seed) && seed > 0 && seed <= 0xffffffff, 'seed')
+}
+
 // Return a fresh, canonical, Float32-precision patch. A file can supply data only.
 function normalize(patch) {
   object(patch, ['version', 'name', 'root', 'duration', 'seed', 'mode', ...knobs, 'model',
     ...(patch?.version === 2 ? ['detail', ...advanced] : [])], 'patch')
   const {version, name, seed, mode, model} = patch
   check(version === 1 || version === 2, 'version')
-  check(typeof name === 'string' && /^[ -~]{1,31}$/.test(name) && name.trim().length, 'name')
-  check(Number.isInteger(seed) && seed > 0 && seed <= 0xffffffff, 'seed')
+  checkNameAndSeed(name,seed)
   check(modes.includes(mode), 'mode')
   const root = number(patch.root, 0, 127, 'root')
   const duration = number(patch.duration, Math.fround(0.04), version === 2 && patch.detail !== null ? 30 : 8, 'duration')
