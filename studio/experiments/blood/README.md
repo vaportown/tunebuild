@@ -6,7 +6,7 @@ Open `build/Studio.html`, select a step, and press **Audition**. Choose **Copy b
 
 Choose **Import MIDI** or drop one MIDI file onto the browser editor. Both paths accept format 0 or 1 files up to 2 MiB. If you have unsaved edits, Studio asks before replacing them. Studio places one note per step on four tracks. The import report lists omitted notes and octave changes. Use a single 4/4 tempo between 60 and 180 bpm.
 
-On a Texel track, open **Load patch** and select a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. The Studio project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
+On a Texel track, open **Load patch** and select a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. Choose **Hold to next note** to sustain a pad or a texture over the empty steps, including across bars. Audition plays one bar when Hold is on. The Studio project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
 
 ## Rebuild the editor
 

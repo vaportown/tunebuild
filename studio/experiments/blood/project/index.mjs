@@ -1,7 +1,9 @@
 import {midiFile} from './midi.mjs';
 import {MAX_BARS,STEPS,withBars} from './arrangement.mjs';
 
-export const MAX_PROJECT_BYTES=512*1024;
+// All four tracks can carry separate detailed Texel models.
+export const MAX_PROJECT_BYTES=2*1024*1024;
+export const TEXEL_COUNT=60;
 const documentKeys=['version','title','bpm','tracks'];
 const laneKeys=['instrument','notes','muted','level','transpose','preset','color','motion'];
 const instruments=['epiano','bass','kit','texel'];
@@ -38,7 +40,9 @@ export function validateTexelPatch(input,{texel=null}={}) {
 
 function lane(input,texel,midi,bars) {
   const hasPatch=input!=null && Object.hasOwn(input,'patch');
-  record(input,hasPatch?[...laneKeys,'patch']:laneKeys,'track');
+  const hasHold=input!=null && Object.hasOwn(input,'hold');
+  const keys=hasPatch?[...laneKeys,'patch']:laneKeys;
+  record(input,hasHold?[...keys,'hold']:keys,'track');
   const {instrument,notes,muted}=input;
   check(instruments.includes(instrument),'instrument');
   check(typeof muted==='boolean','mute');
@@ -49,15 +53,21 @@ function lane(input,texel,midi,bars) {
   }),muted,
     level:integer(input.level,0,100,'level'),
     transpose:integer(input.transpose,-12,12,'transpose'),
-    preset:integer(input.preset,0,5,'preset'),
+    preset:integer(input.preset,0,TEXEL_COUNT-1,'preset'),
     color:integer(input.color,0,100,'color'),
     motion:integer(input.motion,0,100,'motion')};
   check(!hasPatch || instrument==='texel','patch assignment');
+  if (hasHold) {
+    check(instrument==='texel' && typeof input.hold==='boolean','note hold');
+    track.hold=input.hold;
+  }
   // MIDI has no synth state. It can take notes out of a project without
   // reading the optional model, even on a host without the instrument.
   if (!midi && instrument==='texel') {
     if (!available(texel)) throw new Error('Open this project in a build with Texel.');
     if (hasPatch) track.patch=validateTexelPatch(input.patch,{texel});
+    else if (texel.presets && track.preset>=texel.presets.length)
+      throw new Error('Open this project in a build with the selected Texel preset.');
   }
   return track;
 }
@@ -95,7 +105,7 @@ export function encodeMidi(project) {
 
 function checkSize(n) {
   if (!Number.isInteger(n) || n<=0 || n>MAX_PROJECT_BYTES)
-    throw new RangeError('Choose a nonempty TuneBuild project up to 512 KiB.');
+    throw new RangeError('Choose a nonempty TuneBuild project up to 2 MiB.');
 }
 
 export function parseProject(input,options) {

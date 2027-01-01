@@ -296,6 +296,17 @@ async function studio(page,url,width) {
     await page.selectOption('#instrument-choice','kit');
     assert.ok(await page.isHidden('#patches'));
     await page.selectOption('#instrument-choice','texel');
+    assert.equal(await page.locator('#bank option').count(),60);
+    await page.selectOption('#bank','59');
+    assert.equal((await snapshot()).tracks[3].preset,59);
+    await page.click('#hold');
+    assert.equal((await snapshot()).tracks[3].hold,true);
+    assert.equal(await page.getAttribute('#hold','aria-pressed'),'true');
+    const extended=await download(page,'#preset');
+    assert.equal(extended.toString('ascii',48,52),'TXL2');
+    await page.selectOption('#instrument-choice','kit');
+    assert.equal((await snapshot()).tracks[3].hold,undefined);
+    await page.selectOption('#instrument-choice','texel');
     await page.selectOption('#bank','1');
     assert.equal((await snapshot()).tracks[3].preset,1);
     const preset=await download(page,'#preset');

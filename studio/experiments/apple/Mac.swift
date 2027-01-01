@@ -115,7 +115,7 @@ final class TuneDocument: NSDocument, WKUIDelegate, NSOpenSavePanelDelegate {
         editor.start(initial)
     }
 
-    private static let patchExtensions = ["txl", "txl1", "vstpreset"]
+    private static let patchExtensions = ["txl", "txl1", "txl2", "vstpreset"]
 
     // The JSON type also covers Studio projects. Narrow the picker and the
     // WebKit file grant to Texel downloads before the editor checks the bytes.

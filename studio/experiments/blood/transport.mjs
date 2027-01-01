@@ -1,6 +1,7 @@
 import {createJobs} from './audio/jobs.mjs';
 import {writeWav} from './audio/export.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
+import {auditionSeconds} from './project/notes.mjs';
 
 const rate=44100;
 const frame=(step,bpm)=>Math.round(step*15*rate/bpm);
@@ -120,7 +121,7 @@ export function transport({get,selection,head,status,report,save,filename,bridge
     stop();
     const {project,lane,step}=selection();
     const audition=kind==='audition',count=audition?1:barCount(project);
-    const total=audition?Math.round(.65*rate):frame(count*STEPS,project.bpm);
+    const total=audition?Math.round(auditionSeconds(project.tracks[lane],project.bpm)*rate):frame(count*STEPS,project.bpm);
     const run=active={kind,project,step,count,total,controller:new AbortController(),
       label:'Rendering…',nodes:new Map(),next:0,limit:count};
     try {

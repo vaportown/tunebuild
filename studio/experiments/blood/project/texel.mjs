@@ -1,4 +1,5 @@
-import {validateTexelPatch,validateTrack} from './index.mjs';
+import {createProject,TEXEL_COUNT,validateTexelPatch,validateTrack} from './index.mjs';
+import {STEPS,withBars} from './arrangement.mjs';
 
 // Texel's public VST3 reader permits host metadata up to a 1 MiB file.
 // A filename is a hint only. The decoder checks the state or preset header.
@@ -19,7 +20,8 @@ export function decodePatch(bytes,{texel}={}) {
   if (!texel || !(bytes instanceof Uint8Array) || bytes.length<4 || bytes.length>1024*1024)
     throw new TypeError('Choose a Texel patch or preset up to 1 MiB.');
   switch (String.fromCharCode(...bytes.subarray(0,4))) {
-    case 'TXL1': return validateTexelPatch(texel.decodePatch(bytes),{texel});
+    case 'TXL1':
+    case 'TXL2': return validateTexelPatch(texel.decodePatch(bytes),{texel});
     case 'VST3': return validateTexelPatch(texel.readPreset(bytes),{texel});
     default: {
       let parsed;
@@ -44,13 +46,37 @@ export function applyPatch(track,patch,{texel=null}={}) {
 }
 
 export function applyFactory(track,index,{texel=null}={}) {
-  if (!Number.isInteger(index) || index<0 || index>5)
+  if (!Number.isInteger(index) || index<0 || index>=TEXEL_COUNT || index>=texel?.presets?.length)
     throw new RangeError('Choose a Texel factory patch.');
   const next=validateTrack(track,{texel});
   const patch=validateTexelPatch(texel?.presets?.[index],{texel});
   next.preset=index;
   delete next.patch;
   return select(next,patch);
+}
+
+// Match the playback clock, including key-dependent speed and its 4x limit.
+export function passSeconds(patch,pitch) {
+  const octave=patch.mode==='texture'?0:(pitch-patch.root)*(patch.keyTime??0)/12;
+  return patch.duration*2**Math.max(-2,Math.min(2,4*patch.time-2-octave));
+}
+
+// Only the direct transfer opens a fresh pattern. Loading a patch onto
+// an edited track leaves the notes, lengths, and arrangement untouched.
+export function patchProject(input,options) {
+  const project=createProject(options);
+  const lane=applyPatch(project.tracks[0],input,options),patch=lane.patch;
+  const target=Math.round(patch.root);
+  lane.notes[0]=Math.max(36,Math.min(84,target));
+  // Studio applies texture transpose to Tune. Moving its trigger onto
+  // the grid must leave the pitch of the sound itself alone.
+  if (patch.mode!=='texture') lane.transpose=Math.max(-12,Math.min(12,target-lane.notes[0]));
+  if (patch.mode!=='hit') lane.hold=true;
+  project.tracks[0]=lane;
+  const duration=passSeconds(patch,lane.notes[0]+lane.transpose);
+  const bars=Math.max(1,Math.ceil(duration*project.bpm/240));
+  for (const track of project.tracks) track.notes.push(...Array((bars-1)*STEPS).fill(-1));
+  return withBars(project,bars);
 }
 
 export function effectivePatch(track,{texel=null}={}) {

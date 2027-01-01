@@ -4,7 +4,7 @@ Run `npm test` from the source root to check both project versions and MIDI conv
 
 ## Project versions
 
-A UTF-8 document up to 512 KiB holds a version, a nonblank `title` up to 96 UTF-16 code units, an integer `bpm` from 60 to 180, and four ordered `tracks`. The reader rejects unknown fields and unsupported versions. The file contains no audio samples, remote asset references, credentials, or undo history.
+A UTF-8 document up to 2 MiB holds a version, a nonblank `title` up to 96 UTF-16 code units, an integer `bpm` from 60 to 180, and four ordered `tracks`. The reader rejects unknown fields and unsupported versions. The file contains no audio samples, remote asset references, credentials, or undo history.
 
 | Version | Song length | Notes per track |
 | --- | --- | --- |
@@ -20,7 +20,8 @@ Adding the second bar upgrades the document to version 2. Deleting down to one b
 | `muted` | Boolean |
 | `level`, `color`, `motion` | Integers from 0 to 100 |
 | `transpose` | Integer from -12 to 12 semitones |
-| `preset` | Factory index from 0 to 5 |
+| `preset` | Factory index from 0 to 59 |
+| `hold` | Optional boolean on Texel tracks. When true, a key stays down until the next note or the end of the song. The default is one step. |
 | `patch` | Optional on Texel tracks. A validated Texel patch overrides the factory sound |
 
 Pass the public module as `{texel}` to open, edit, or save a document with any Texel track. A host without Texel rejects that project before changing the open document. Install the same public engine to recover the sound.
@@ -29,7 +30,7 @@ Call `readProject(file,{texel,signal})` for a file or `parseProject(text,{texel}
 
 ## MIDI conversion
 
-`encodeMidi(project)` writes a format 1 MIDI file at 480 ticks per beat. A tempo track precedes four instrument tracks. All five tracks end at the final bar line, including trailing rests. Mute and zero level leave a track silent. Transpose and the kit map match playback. Level determines velocity. Texel notes export without patch data, so load the patch separately in your DAW.
+`encodeMidi(project)` writes a format 1 MIDI file at 480 ticks per beat. A tempo track precedes four instrument tracks. All five tracks end at the final bar line, including trailing rests. Mute and zero level leave a track silent. Transpose, held Texel notes, and the kit map match playback. Level determines velocity. Texel notes export without patch data, so load the patch separately in your DAW.
 
 `readMidi(file,{texel,signal})` and `importMidi(bytes,{texel})` in [midi-import.mjs](midi-import.mjs) return `{project,notes,shifted,omitted}`. The import accepts Standard MIDI Files in format 0 or 1 up to 2 MiB, 128 MIDI tracks, 65,536 note starts, and 256 bars. Use ticks per quarter note, 4/4, and one tempo that rounds to 60 through 180 bpm.
 
@@ -43,4 +44,4 @@ Each track uses one continuous renderer. Studio computes each step boundary as `
 
 ## Texel presets
 
-Use `readPatch(file,{texel,signal})` from `texel.mjs` to open a Texel web download (`.texel.json`), TXL1 component (`.txl`) or Texel `.vstpreset` up to 1 MiB. Call `applyPatch(track,patch,{texel})` to import the sound or `applyFactory(track,index,{texel})` to replace it with a factory preset. Both return a new Texel track with color and motion rounded to whole percentages. Export the current sound with `texel.vstPreset(effectivePatch(track,{texel}))`. Track level, transpose, and mute stay in the project.
+Use `readPatch(file,{texel,signal})` from `texel.mjs` to open a Texel web download (`.texel.json`), a TXL1 or TXL2 component (`.txl`), or Texel `.vstpreset` up to 1 MiB. Call `applyPatch(track,patch,{texel})` to import the sound or `applyFactory(track,index,{texel})` to replace it with a factory preset. Both return a new Texel track with color and motion rounded to whole percentages. Export the current sound with `texel.vstPreset(effectivePatch(track,{texel}))`. Track level, transpose, and mute stay in the project.

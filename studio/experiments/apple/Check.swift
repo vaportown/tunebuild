@@ -360,7 +360,7 @@ struct Check {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "Session.tune.json")
         try checkFiles(at: url)
-        for ext in ["texel.json", "txl", "txl1", "vstpreset"] {
+        for ext in ["texel.json", "txl", "txl1", "txl2", "vstpreset"] {
             try expect(TuneDocument.acceptsPatch(directory.appending(path: "Sample.\(ext)")), "Texel patch filter")
         }
         try expect(!TuneDocument.acceptsPatch(url), "Studio project passed the Texel filter")

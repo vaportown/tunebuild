@@ -42,6 +42,33 @@ test('an audition in the final bar starts at the selected step without an earlie
   assert.throws(()=>renderMix(p,{soloStep:32}),RangeError);
 });
 
+test('a held Texel key spans bar lines and stops before the next strike or song end',()=>{
+  const p=fixture();
+  const track=p.tracks[0];
+  Object.assign(track,{instrument:'texel',hold:true});
+  track.notes[22]=62;
+  const events=[];
+  const texel={
+    presets:[{name:'Pad',mode:'note',color:.5,motion:.5}], validatePatch:p=>p,
+    createEngine() {
+      let at=0;
+      return {
+        on(key,velocity,id){events.push([at,'on',key,id]);},
+        off(key,id){events.push([at,'off',key,id]);},
+        process(left){at+=left.length;},
+      };
+    },
+  };
+  const frame=i=>Math.round(44100*15*i/137);
+  assert.equal([...renderBlocks(p,{texel})].length,2);
+  assert.deepEqual(events,[[frame(15),'on',60,15],[frame(22),'off',60,15],
+    [frame(22),'on',62,22],[frame(32),'off',62,22]]);
+  events.length=0;
+  const solo=renderMix(p,{texel,soloStep:15,soloTrack:0});
+  assert.equal(solo.left.length,frame(16));
+  assert.deepEqual(events,[[0,'on',60,0],[frame(16),'off',60,0]]);
+});
+
 const moduleName='tunebuild/texel';
 test('Texel keeps its voice alive across a bar line',{skip:!moduleName},async()=>{
   const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));

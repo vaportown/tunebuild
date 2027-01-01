@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {bank} from './bank/index.mjs'
 import {validatePatch} from './patch.mjs'
 
 // The six factory sounds are authored directly in the same sine basis the
@@ -38,7 +39,7 @@ function build(name, mode, root, duration, correlation, seed, envelope, describe
 const pi = Math.PI
 const fall = (t, speed) => Math.exp(-t * speed)
 const swell = (t, speed) => 1 - fall(t, speed)
-export const presets = Object.freeze([
+export const {presets, catalog} = bank([
   build('Porcelain', 'hit', 60, 1.35, .74, 143721,
     t => .20 * fall(t, 6.8) + .038 * fall(t, 4.2), ({tone, air}) => {
       for (const [i, ratio] of [1, 2.713, 4.12, 6.52, 9.1, 13.53, 17.33, 21.76].entries()) {

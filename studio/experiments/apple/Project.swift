@@ -5,7 +5,7 @@ enum ProjectError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .tooLarge: "Choose a TuneBuild project up to 512 KiB."
+        case .tooLarge: "Choose a TuneBuild project up to 2 MiB."
         case .invalid: "Choose a valid TuneBuild project."
         case .unavailable: "The editor is unavailable. Reopen the project to try again."
         case .changed: "The project changed during the save. Save again to include the edits."
@@ -63,7 +63,7 @@ struct Export {
 
 /// The host checks the envelope. The shared project reader validates its contents.
 struct Project: Sendable, Equatable {
-    static let limit = 512 * 1024
+    static let limit = 2 * 1024 * 1024
     let text: String
 
     init(data: Data) throws {

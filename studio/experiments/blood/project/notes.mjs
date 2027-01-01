@@ -11,3 +11,13 @@ export function soundingPitch(track,step) {
   const pitch=note+track.transpose;
   return track.instrument==='kit'?kit[pitch%12]:pitch;
 }
+
+// The first empty step ends a normal gate. Held notes span the rests
+// up to the next attack, even when that attack falls in a later bar.
+export function gateEnd(notes,step,hold) {
+  let end=step+1;
+  if (hold) while (end<notes.length && notes[end]===-1) end++;
+  return end;
+}
+
+export const auditionSeconds=(track,bpm)=>track?.hold?240/bpm:.65;
