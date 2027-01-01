@@ -48,6 +48,17 @@ if (texelModule) {
     assert.equal(hit.version,1);
   });
 
+  test('moving a texture into the grid keeps its recorded tuning',()=>{
+    for (const root of [0,24,36,60,84,96,127]) {
+      const patch={...texel.presets[4],root};
+      const track=patchProject(patch,options).tracks[0];
+      assert.equal(track.transpose,0);
+      assert.equal(track.hold,true);
+      assert.equal(track.notes[0],Math.max(36,Math.min(84,root)));
+      assert.deepEqual(effectivePatch(track,options),patch);
+    }
+  });
+
   test('a Texel web download loads as a patch and rejects malformed data or a project',async()=>{
     const patch=custom();
     assert.deepEqual(await readPatch(new Blob([JSON.stringify(patch)]),options),patch);

@@ -68,7 +68,9 @@ export function patchProject(input,options) {
   const lane=applyPatch(project.tracks[0],input,options),patch=lane.patch;
   const target=Math.round(patch.root);
   lane.notes[0]=Math.max(36,Math.min(84,target));
-  lane.transpose=Math.max(-12,Math.min(12,target-lane.notes[0]));
+  // Studio applies texture transpose to Tune. Moving its trigger onto
+  // the grid must leave the pitch of the sound itself alone.
+  if (patch.mode!=='texture') lane.transpose=Math.max(-12,Math.min(12,target-lane.notes[0]));
   if (patch.mode!=='hit') lane.hold=true;
   project.tracks[0]=lane;
   const duration=passSeconds(patch,lane.notes[0]+lane.transpose);
