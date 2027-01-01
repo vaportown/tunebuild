@@ -3,6 +3,7 @@ import {design} from './design.mjs'
 import {bands,gainLimit,trackLimit} from './detail.mjs'
 import {simplify} from './dynamics.mjs'
 import {plan} from './fft.mjs'
+import {checkNameAndSeed} from './patch.mjs'
 import {options,signal} from './vocoder.mjs'
 
 const limit = x => Math.min(1,Math.max(0,x))
@@ -63,13 +64,57 @@ function error(p,a,b,t) {
   return Math.max(delta(1),delta(2),.35*delta(3)*Math.min(p[1],p[2]))/.002
 }
 
+// Estimate coverage over several noise cycles. Apply the resulting
+// amplitude ratios to the original short windows to keep sharp attacks.
+// Scaling both sides of the covariance also preserves polarity.
+function uncover(frames,base,amp,step,window) {
+  const count = frames.length
+  const width = frames[0].length
+  const desired = new Float64Array(count), present = desired.slice()
+  const total = desired.slice(), kept = desired.slice()
+  const span = Math.max(.011,window*.75)
+  function channel(j,cross) {
+    for (let i = 0; i < count; ++i) {
+      desired[i] = frames[i][j]
+      present[i] = base[i][j]
+    }
+    smooth(desired,span,step)
+    smooth(present,span,step)
+    for (let i = 0; i < count; ++i) {
+      const scale = desired[i] > 0 ? limit(1-present[i]/desired[i]) : 0
+      const row = frames[i]
+      total[i] += row[j]
+      row[j] *= scale*scale
+      row[cross] *= scale
+      kept[i] += row[j]
+    }
+  }
+  for (let k = 0; k < width; k += 3) {
+    channel(k,k+2)
+    channel(k+1,k+2)
+  }
+  for (let i = 0; i < count; ++i) amp[i] *= total[i] ? Math.sqrt(kept[i]/total[i]) : 0
+}
+
 /** Isolate a noise texture, such as the brush on a drum, as a playable
  * patch. Multiply a root-key render by gain for the measured level. */
 export function extractNoise(channels,rate,input = {}) {
+  return analyze(channels,rate,input,null)
+}
+
+/** Fit a separate texture over a mix on the same clock and at the same
+ * level as the reference. Return null when the mix covers the range. */
+export function fitNoiseLayer(reference,mix,rate,input = {}) {
+  return analyze(reference,rate,input,signal(mix,rate))
+}
+
+function analyze(channels,rate,input,mix) {
   options(input,['name','seed','low','high','bands','guard','window'])
   const {left,right,duration} = signal(channels,rate)
+  if (mix && left.length !== mix.left.length) throw new RangeError('Use the same length for the reference and the mix.')
   const top = Math.min(20000,Math.floor(.5*rate))
   const {name='Noise',seed=1,low=16,high=top,bands:size=16,guard=.65,window=.014} = input
+  checkNameAndSeed(name,seed)
   if (!Number.isInteger(low) || low < 16 || !Number.isInteger(high) || high > top ||
       !Number.isInteger(size) || size < 1 || size > bands || high-low < 8*size ||
       !Number.isFinite(guard) || guard < 0 || guard > 1 ||
@@ -80,16 +125,20 @@ export function extractNoise(channels,rate,input = {}) {
   const count = Math.min(gainLimit,Math.ceil(6*duration/window)+1)
   const measure = meter(left,right,rate,window,edges)
   const frames = Array.from({length:count},()=>new Float64Array(3*size))
+  const against = mix && meter(mix.left,mix.right,rate,window,edges)
+  const base = mix && Array.from({length:count},()=>new Float64Array(3*size))
   const amp = new Float64Array(count), narrow = amp.slice()
   for (let i = 0; i < count; ++i) {
     const at = Math.round(left.length*i/(count-1))
     const [power,share] = measure(at,frames[i])
+    if (mix) against(at,base[i])
     amp[i] = power
     narrow[i] = share
   }
   // Attenuate persistent narrow lines before turning them into hiss.
   // Disable the guard if the selected range spans only a few bins.
   const step = duration/(count-1)
+  if (mix) uncover(frames,base,amp,step,window)
   smooth(narrow,.067,step)
   const strength = guard*limit(((high-low)*window-8)/16)
   let peak = 0
@@ -97,7 +146,10 @@ export function extractNoise(channels,rate,input = {}) {
     amp[i] *= 1-.85*strength*limit((narrow[i]-.12)/.29)
     peak = Math.max(peak,amp[i])
   }
-  if (peak < 1e-8) throw new RangeError('Choose an audible frequency range for the noise layer.')
+  if (peak < 1e-8) {
+    if (mix) return null
+    throw new RangeError('Choose an audible frequency range for the noise layer.')
+  }
   const column = new Float64Array(count)
   for (let j = 0; j < 3*size; ++j) {
     for (let i = 0; i < count; ++i) column[i] = frames[i][j]

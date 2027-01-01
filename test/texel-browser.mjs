@@ -26,6 +26,12 @@ export async function checkTexel(page, sdk, kind) {
     const restored = api.readPreset(api.vstPreset(patch));
     if (!same(restored) || !same(api.decodePatch(bytes))) throw Error('Texel preset round trip changed the patch.');
     if (patch.version !== 1) throw Error('Default fit changed the component version.');
+    if (api.fitNoiseLayer(channels, channels, rate) !== null) throw Error('Duplicated a complete texture.');
+    const extra = api.fitNoiseLayer(channels, [new Float32Array(source.length)], rate);
+    const noise = api.readPreset(api.vstPreset(extra.patch));
+    if (!(extra.gain > 0) || !api.render(noise, {sampleRate: rate})[0].some(Boolean)) {
+      throw Error('The exported texture is silent.');
+    }
 
     const stages = [];
     const pair = await api.fitWithPreview(channels, rate, {...options, quality: 'detailed',
