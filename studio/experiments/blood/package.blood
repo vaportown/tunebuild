@@ -2,7 +2,7 @@ Package {
     name: "panel"
     version: "0.1.0"
     entry: "panel.main"
-    ffi: Ffi { symbols: ["studio_load", "studio_read", "studio_head", "open_surface", "close_surface", "step_surface", "read_surface_*"] }
+    ffi: Ffi { symbols: ["studio_load", "studio_read", "studio_head", "roll_layout", "roll_snap", "roll_pick", "open_surface", "close_surface", "step_surface", "read_surface_*"] }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.web", source: .Blood, allow_ffi: true }

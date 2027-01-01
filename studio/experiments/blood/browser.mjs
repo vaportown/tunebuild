@@ -182,12 +182,117 @@ async function arrangement(page,snapshot,click) {
   await checkMidiDrop(page,snapshot,midi);
   assert.ok(await page.evaluate(()=>tuneStudio.command('nextBar')));
   assert.ok(await page.evaluate(()=>tuneStudio.noteOn(60,100,0)));
-  assert.equal((await snapshot()).tracks[0].notes[16],60);
+  const entered=p=>p.tracks[0].events.some(n=>n.start===p.ppq*4&&n.pitch===60&&n.velocity===100);
+  assert.ok(entered(await snapshot()));
   assert.ok(await page.evaluate(()=>tuneStudio.command('undo')));
-  assert.equal((await snapshot()).tracks[0].notes[16],-1);
+  assert.ok(!entered(await snapshot()));
   assert.ok(await page.evaluate(p=>tuneStudio.load(p) && !tuneStudio.dirty(),project));
   assert.ok(await page.evaluate(()=>tuneStudio.recovered() && tuneStudio.dirty()));
+  await page.click('#pattern-mode');
   await checkLayout(page);
+}
+
+async function checkRoll(page,snapshot,initial) {
+  const canvas=page.locator('#piano');
+  assert.ok(await canvas.isVisible());
+  assert.equal(await page.getAttribute('#roll-mode','aria-pressed'),'true');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#lanes .focus-track').nth(1).click();
+  assert.equal(await page.inputValue('#instrument-choice'),'bass');
+  assert.equal(await page.locator('#lanes .current span').textContent(),'Bass');
+  await page.locator('#lanes .focus-track').first().click();
+  assert.deepEqual(await snapshot(),initial);
+  await canvas.scrollIntoViewIfNeeded();
+  const r=await canvas.boundingBox();
+  const small=r.width<440,left=small?43:61,row=small?17:18;
+  const x=part=>r.x+left+(r.width-left)*part, y=r.y+38+row*4.5;
+  const drag=async(a,b,c,d)=>{
+    await page.mouse.move(a,b);await page.mouse.down();
+    await page.mouse.move(c,d,{steps:4});await page.mouse.up();
+  };
+  // Draw a half-beat note, drag it, resize it and change its velocity.
+  await drag(x(.25),y,x(.375),y);
+  const drawn=await snapshot();
+  assert.equal(drawn.version,3);
+  const note=drawn.tracks[0].events[1];
+  assert.equal(note.start,480);
+  assert.equal(note.duration,240);
+  await drag(x(.28),y,x(.53),y-row);
+  const moved=(await snapshot()).tracks[0].events[1];
+  assert.deepEqual(moved,{...note,start:960,pitch:note.pitch+1});
+  await drag(x(.625)-4,y-row,x(.75)-4,y-row);
+  assert.equal((await snapshot()).tracks[0].events[1].duration,480);
+  await page.mouse.click(x(.5)+1,r.y+r.height-21);
+  const velocity=(await snapshot()).tracks[0].events[1].velocity;
+  assert.ok(velocity>0 && velocity<50);
+  const before=await snapshot();
+  await page.mouse.move(x(.56),y-row);await page.mouse.down();
+  await page.mouse.move(x(.65),y);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.deepEqual(await snapshot(),before);
+  await page.mouse.click(x(.5),y+row);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(x(.56),y-row);
+  await page.keyboard.up('Shift');
+  await page.keyboard.press('ArrowUp');
+  const together=await snapshot();
+  assert.equal(together.tracks[0].events[1].pitch,note.pitch+2);
+  assert.equal(together.tracks[0].events[2].pitch,note.pitch);
+  await page.selectOption('#expression','10');
+  await canvas.scrollIntoViewIfNeeded();
+  const b=await canvas.boundingBox();
+  await page.mouse.click(x(.25),b.y+b.height-38);
+  const project=await snapshot();
+  assert.equal(project.tracks[0].controls[0].controller,10);
+  assert.equal(project.tracks[0].controls[0].tick,480);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),together);
+  await page.click('#redo');
+  assert.deepEqual(await snapshot(),project);
+  await page.click('#pattern-mode');
+  await checkLayout(page);
+  await page.click('#roll-mode');
+  assert.deepEqual(await snapshot(),project);
+  await page.click('#tracks-mode');
+  await canvas.scrollIntoViewIfNeeded();
+  const lanes=await canvas.boundingBox(),band=(lanes.height-38)/4;
+  await page.mouse.click(lanes.x+15,lanes.y+38+1.5*band);
+  assert.equal(await page.inputValue('#instrument-choice'),'bass');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.inputValue('#instrument-choice'),'epiano');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.getAttribute('#roll-mode','aria-pressed'),'true');
+  assert.deepEqual(await snapshot(),project);
+  await page.click('#add-track');
+  assert.equal((await snapshot()).tracks.length,5);
+  assert.ok(await page.evaluate(()=>tuneStudio.noteOn(109,41,2)));
+  const event=(await snapshot()).tracks[4].events[0];
+  assert.deepEqual([event.pitch,event.velocity],[109,41]);
+  await page.click('#undo');await page.click('#undo');
+  assert.deepEqual(await snapshot(),project);
+  await page.click('#zoom-in');
+  await page.click('#loop-window');
+  const count=await page.evaluate(()=>renders.length);
+  await page.click('#play');
+  await page.waitForFunction(n=>renders.length>n||document.getElementById('error').textContent,count);
+  assert.equal(await page.textContent('#error'),'');
+  assert.equal(await page.evaluate(i=>renders[i].channels[0].length,count),44100);
+  await page.click('#play');
+  await page.click('#loop-window');
+  await page.click('#fit');
+  assert.deepEqual(await download(page,'#midi'),Buffer.from(encodeMidi(project)));
+  assert.equal((await download(page,'#wav')).length,44+88200*4);
+  const saved=await download(page,'#save');
+  assert.deepEqual(JSON.parse(saved),project);
+  await page.click('#confirm-copy');
+  await page.click('#new');
+  await page.setInputFiles('#project-file',{name:'Edit.tune.json',mimeType:'application/json',buffer:saved});
+  await page.waitForFunction(()=>tuneStudio.snapshot().version===3);
+  assert.deepEqual(await snapshot(),project);
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
+  await page.selectOption('#expression','-1');
+  await page.click('#pattern-mode');
 }
 
 async function studio(page,url,width) {
@@ -207,6 +312,7 @@ async function studio(page,url,width) {
   const texel=initial.tracks[3].instrument==='texel';
   assert.equal(initial.tracks[0].notes[0],60);
   assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
+  await checkRoll(page,snapshot,initial);
   await checkLayout(page);
 
   // The pinned Blood host positions transparent buttons over its canvas.
@@ -419,7 +525,7 @@ for (const engine of [chromium,webkit]) {
           builds.add(build);
           if (process.env.SHOTS) await page.screenshot({
             path:join(process.env.SHOTS,[engine.name(),build,width].join('-')+'.png'),fullPage:true});
-          console.log(engine.name(),width,build,'offline arrangement, loop scheduling, undo, MIDI picker and drop, WAV, and file round trip passed');
+          console.log(engine.name(),width,build,'offline piano roll, automation, pattern, arrangement, loop scheduling, undo, MIDI picker and drop, WAV, and file round trip passed');
         } catch (err) {
           console.error(engine.name(),width,file.pathname,await page.textContent('#sound'),await page.textContent('#error'));
           throw err;

@@ -1,6 +1,6 @@
-import {MAX_BARS,STEPS,withBars} from './arrangement.mjs';
-import {createProject,validateProject} from './index.mjs';
-import {kitPitch} from './notes.mjs';
+import {MAX_BARS} from './arrangement.mjs';
+import {validateProject} from './index.mjs';
+import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,rollTrack,validTrackName} from './roll.mjs';
 
 export const MAX_MIDI_BYTES=2*1024*1024;
 const instruments={'Electric piano':'epiano',Bass:'bass',Drums:'kit',Texel:'texel'};
@@ -14,8 +14,8 @@ function checkSize(size) {
 }
 
 // One bounded reader per MTrk. Meta events and system-exclusive bytes are
-// never executed or sent to a device. Track names are only matched against
-// the four names emitted by Studio, never used as DOM content.
+// never executed or sent to a device. The only text retained is a bounded,
+// printable name for each track.
 function reader(bytes) {
   let pos=0;
   function take(n) {
@@ -48,17 +48,58 @@ function reader(bytes) {
   return {take,byte,data,length,chunk,short:()=>byte()*256+byte(),done:()=>pos===bytes.length};
 }
 
-function parse(bytes) {
+function trackName(bytes) {
+  if (!bytes.length || bytes.length>3*96) return;
+  let text;
+  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch {return;}
+  if (validTrackName(text)) return text;
+}
+
+// MIDI identifies a release by channel and pitch. Pair repeated attacks
+// with releases in arrival order, without shifting a long queue on every off.
+function pendingNotes() {
+  const pending=new Map();
+  return {
+    start(key,event) {
+      if (!pending.has(key)) pending.set(key,{head:0,items:[]});
+      pending.get(key).items.push(event);
+    },
+    stop(key,time) {
+      const list=pending.get(key);
+      if (!list) return;
+      const event=list.items[list.head++];
+      event.duration=Math.max(1,time-event.start);
+      if (list.head===list.items.length) pending.delete(key);
+    },
+  };
+}
+
+export function importMidi(bytes,options={}) {
+  check(bytes instanceof Uint8Array);
+  checkSize(bytes.byteLength);
   const file=reader(bytes),header=file.chunk('MThd');
   const format=header.short(),count=header.short(),ppq=header.short();
   check(header.done() && (format===0 && count===1 || format===1 && count>=1 && count<=128),
     'Choose a format 0 or 1 MIDI file with up to 128 tracks.');
-  check(ppq>0 && ppq<32768,'Choose a MIDI file timed in ticks per beat.');
-  const groups=[],slots=new Map();
-  let tempo,notes=0,lastTick=0,steps=0;
+  check(ppq>0 && ppq<=MAX_PPQ,'Choose a MIDI file timed in ticks per beat.');
+  const tracks=[];
+  let tempo,notes=0,lastTick=0,events=0;
+  function countEvent() {
+    check(++events<=MAX_EVENTS,'Choose a MIDI file with up to 65,536 notes and controls.');
+  }
   for (let i=0;i<count;i++) {
-    const track=file.chunk('MTrk'),channels=new Map(),programs=new Uint8Array(16);
-    let time=0,running,slot;
+    const track=file.chunk('MTrk'),channels=new Map(),pending=pendingNotes();
+    let time=0,running,name,prefix;
+    function part(channel) {
+      if (!channels.has(channel)) {
+        check(tracks.length+channels.size<MAX_TRACKS,'Choose a MIDI file with up to 64 instrument tracks.');
+        const lane=rollTrack();
+        if (channel!==undefined) lane.channel=channel;
+        channels.set(channel,lane);
+      }
+      return channels.get(channel);
+    }
     for (;;) {
       time+=track.length();
       check(time<=MAX_BARS*ppq*4,'Choose a MIDI file up to 256 bars.');
@@ -81,107 +122,65 @@ function parse(bytes) {
           tempo=micros;
         } else if (kind===88) {
           check(value.length===4 && value[0]===4 && value[1]===2,'Choose a MIDI file in 4/4.');
-        } else if (kind===3 && time===0 && value.length<32) {
-          const match=/^([1-4]) (Electric piano|Bass|Drums|Texel)$/.exec(String.fromCharCode(...value));
-          if (match && +match[1]===i) {
-            slot=i-1;
-            slots.set(slot,instruments[match[2]]);
-          }
-        }
+        } else if (kind===3 && time===0 && name===undefined) name=trackName(value);
+        else if (kind===32 && value.length===1 && value[0]<16) prefix=value[0];
         continue;
       }
       running=status;
       const op=status>>4,ch=status&15;
       const a=first<128?first:track.data();
       const b=op===12 || op===13?0:track.data();
-      if (op===12) programs[ch]=a;
-      if (op!==9 || !b) continue;
-      check(++notes<=65536,'Choose a MIDI file with up to 65,536 note starts.');
-      if (!channels.has(ch)) {
-        const instrument=slots.get(slot)??(ch===9?'kit':programs[ch]>=32 && programs[ch]<40?'bass':'epiano');
-        const group={slot,instrument,events:[]};
-        channels.set(ch,group);
-        groups.push(group);
+      const key=ch*128+a;
+      if (op===8 || (op===9 && !b)) pending.stop(key,time);
+      else if (op===9) {
+        countEvent();
+        notes++;
+        const event={start:time,duration:0,pitch:a,velocity:b};
+        part(ch).events.push(event);
+        pending.start(key,event);
+      } else if (op===11 || op===12 || op===14) {
+        const lane=part(ch);
+        if (op===12 && time===0 && lane.program===undefined) lane.program=a;
+        else {
+          countEvent();
+          const controller=op===11?a:op===12?PROGRAM:BEND;
+          const value=op===11?b:op===12?a:a+128*b;
+          (lane.controls??=[]).push({tick:time,controller,value});
+        }
       }
-      const step=Math.round(time*4/ppq);
-      steps=Math.max(steps,step+1);
-      channels.get(ch).events.push({step,key:a,velocity:b});
+    }
+    // Format 1 normally starts with a conductor. Keep silent instrument
+    // tracks and the trailing rest measured by the longest end marker.
+    if (!channels.size && (i>0 || count===1)) part(prefix);
+    const match=/^(\d{1,2}) (Electric piano|Bass|Drums|Texel)$/.exec(name);
+    const known=match && Number(match[1])===i?instruments[match[2]]:undefined;
+    for (const lane of channels.values()) {
+      if (name) lane.name=name;
+      const bass=lane.program>=32 && lane.program<40;
+      lane.instrument=known??(lane.channel===9?'kit':bass?'bass':'epiano');
+      if (lane.instrument==='texel' && !options.texel) lane.instrument='epiano';
+      for (const event of lane.events) {
+        // Close a missing release at the track boundary. A zero-tick
+        // strike takes the shortest positive gate the format can store.
+        if (!event.duration) event.duration=Math.max(1,time-event.start);
+        lastTick=Math.max(lastTick,event.start+event.duration);
+      }
+      tracks.push(lane);
     }
   }
   check(file.done());
   const bpm=tempo?Math.round(60e6/tempo):120;
   check(bpm>=60 && bpm<=180,'Choose a MIDI file from 60 to 180 bpm.');
-  const bars=Math.max(1,Math.ceil(lastTick/(4*ppq)),Math.ceil(steps/STEPS));
+  const bars=Math.max(1,Math.ceil(lastTick/(4*ppq)));
   check(bars<=MAX_BARS,'Choose a MIDI file up to 256 bars.');
-  return {groups,slots,bpm,bars,notes};
-}
-
-function place(lane,event) {
-  const {step,key}=event;
-  const pitch=lane.instrument==='kit'?kitPitch(key):key;
-  if (pitch<0 || lane.notes[step]!==-1) return false;
-  lane.notes[step]=pitch;
-  lane.total+=event.velocity;
-  lane.hits++;
-  return true;
-}
-
-function fillTrack(track,lane) {
-  const {instrument,notes,total,hits}=lane;
-  track.instrument=instrument;
-  track.notes=notes;
-  if (!hits) return 0;
-  track.level=Math.max(1,Math.round(total*100/(hits*127)));
-  if (instrument==='kit') return 0;
-  const keys=notes.filter(n=>n!==-1);
-  // Preserve transposed pitches from our own exports, including 24 and 96.
-  const shift=Math.max(-12,Math.min(12,Math.max(Math.max(...keys)-84,Math.min(0,Math.min(...keys)-36))));
-  track.transpose=shift;
-  let shifted=0;
-  for (let i=0;i<notes.length;i++) {
-    if (notes[i]===-1) continue;
-    notes[i]-=shift;
-    if (notes[i]<36 || notes[i]>84) shifted++;
-    while (notes[i]<36) notes[i]+=12;
-    while (notes[i]>84) notes[i]-=12;
+  try {
+    const project=validateProject({version:3,title:'MIDI import',bpm,bars,ppq,tracks},options);
+    return {project,notes,omitted:0,shifted:0};
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw RangeError('These MIDI events exceed the 2 MiB project limit. Choose a shorter section or fewer tracks.');
+    throw error;
   }
-  return shifted;
-}
-
-export function importMidi(bytes,options={}) {
-  check(bytes instanceof Uint8Array);
-  checkSize(bytes.byteLength);
-  const {groups,slots,bars,bpm,notes}=parse(bytes);
-  const project=withBars(createProject(),bars);
-  project.bpm=bpm;
-  project.title='MIDI import';
-  const lanes=Array(4).fill(null);
-  function reserve(instrument,slot) {
-    const index=slot!=null && !lanes[slot]?slot:lanes.indexOf(null);
-    if (index<0) return null;
-    return lanes[index]={instrument,notes:Array(bars*STEPS).fill(-1),total:0,hits:0};
-  }
-  // Keep Studio track numbers. For other files reserve the busiest parts
-  // first, then split simultaneous attacks into available matching lanes.
-  if (groups.length>4) groups.sort((a,b)=>b.events.length-a.events.length);
-  for (const group of groups) group.lane=reserve(group.instrument,group.slot);
-  let omitted=0,shifted=0;
-  for (const {instrument,lane,events} of groups) {
-    for (const event of events) {
-      if (lane && place(lane,event)) continue;
-      if (instrument==='kit' && kitPitch(event.key)<0) {omitted++;continue;}
-      if (lanes.some(l=>l?.instrument===instrument && place(l,event))) continue;
-      const spare=reserve(instrument);
-      if (spare) place(spare,event);
-      else omitted++;
-    }
-  }
-  check(!notes || omitted<notes,'This MIDI file has no supported notes.');
-  for (const [i,track] of project.tracks.entries()) {
-    const lane=lanes[i]??reserve(slots.get(i)??track.instrument,i);
-    shifted+=fillTrack(track,lane);
-  }
-  return {project:validateProject(project,options),notes:notes-omitted,omitted,shifted};
 }
 
 export async function readMidi(file,{signal,...options}={}) {

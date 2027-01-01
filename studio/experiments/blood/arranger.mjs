@@ -1,6 +1,6 @@
 import {barCount,editBar,MAX_BARS,STEPS} from './project/arrangement.mjs';
 
-export const colors=['#5cdbb8','#baa6ff','#fbb166','#fd819f'];
+import {color} from './piano-draw.mjs';
 
 export function arranger({get,selection,navigate,replace}) {
   const picker=get('bar'),ribbon=get('ribbon');
@@ -40,7 +40,7 @@ export function arranger({get,selection,navigate,replace}) {
       const ctx=ribbon.children[i].lastChild.getContext('2d');
       ctx.clearRect(0,0,64,16);
       project.tracks.forEach((track,lane)=>{
-        ctx.fillStyle=track.muted || !track.level?'#737887':colors[lane];
+        ctx.fillStyle=track.muted || !track.level?'#737887':color(lane);
         for (let j=0;j<STEPS;j++) {
           if (track.notes[i*STEPS+j]!==-1) ctx.fillRect(j*4,4*lane,3,3);
         }
@@ -51,8 +51,10 @@ export function arranger({get,selection,navigate,replace}) {
   return function refresh() {
     const {project,bar}=selection(),count=barCount(project);
     if (picker.options.length!==count) build(count);
-    if (count>1 && displayed!==project) paint(project);
-    displayed=project;
+    const pattern=get('editor').classList.contains('pattern');
+    ribbon.hidden=!pattern||count===1||project.version===3;
+    if (!ribbon.hidden && displayed!==project) paint(project);
+    displayed=ribbon.hidden?undefined:project;
     get('previous-bar').disabled=bar===0;
     get('next-bar').disabled=bar===count-1;
     get('delete-bar').disabled=count===1;
@@ -64,11 +66,12 @@ export function arranger({get,selection,navigate,replace}) {
       ribbon.children[selected]?.removeAttribute('aria-current');
       const button=ribbon.children[bar];
       button.setAttribute('aria-current','true');
+      selected=bar;
+      if (ribbon.hidden) return;
       const bounds=ribbon.getBoundingClientRect(),rect=button.getBoundingClientRect();
       // Keep the active measure visible without scrolling the page on mobile.
       if (rect.left<bounds.left) ribbon.scrollLeft-=bounds.left-rect.left;
       if (rect.right>bounds.right) ribbon.scrollLeft+=rect.right-bounds.right;
-      selected=bar;
     }
   };
 }

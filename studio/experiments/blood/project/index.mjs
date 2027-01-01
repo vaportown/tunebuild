@@ -1,11 +1,15 @@
 import {midiFile} from './midi.mjs';
 import {MAX_BARS,STEPS,withBars} from './arrangement.mjs';
+import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,validTrackName} from './roll.mjs';
 
-// All four tracks can carry separate detailed Texel models.
+// Every saved document and history snapshot has the same UTF-8 limit.
 export const MAX_PROJECT_BYTES=2*1024*1024;
 export const TEXEL_COUNT=60;
 const documentKeys=['version','title','bpm','tracks'];
-const laneKeys=['instrument','notes','muted','level','transpose','preset','color','motion'];
+const mixerKeys=['instrument','muted','level','transpose','preset','color','motion'];
+const laneKeys=[...mixerKeys,'notes'],rollKeys=[...mixerKeys,'events'];
+const identityKeys=['name','channel','program','controls'];
+const noteKeys=['start','duration','pitch','velocity'],controlKeys=['tick','controller','value'];
 const instruments=['epiano','bass','kit','texel'];
 const available=texel=>typeof texel?.validatePatch==='function';
 
@@ -38,24 +42,61 @@ export function validateTexelPatch(input,{texel=null}={}) {
   return patch;
 }
 
-function lane(input,texel,midi,bars) {
+function readRoll(input,track,roll) {
+  const {events,controls}=input;
+  const hasControls=Object.hasOwn(input,'controls');
+  check(Array.isArray(events) && (!hasControls || Array.isArray(controls)),'event list');
+  roll.remaining-=events.length+(hasControls?controls.length:0);
+  check(roll.remaining>=0,'event count');
+  if (Object.hasOwn(input,'name')) {
+    check(validTrackName(input.name),'track name');
+    track.name=input.name;
+  }
+  if (Object.hasOwn(input,'channel')) track.channel=integer(input.channel,0,15,'MIDI channel');
+  if (Object.hasOwn(input,'program')) track.program=integer(input.program,0,127,'MIDI program');
+  // Sort by time only. Chord order and simultaneous control messages are
+  // stable, even when an editor appends a note before an earlier one.
+  track.events=Array.from({length:events.length},(_,i)=>{
+    const event=events[i];
+    record(event,noteKeys,'note event');
+    const start=integer(event.start,0,roll.ticks-1,'note start');
+    return {start,duration:integer(event.duration,1,roll.ticks-start,'note duration'),
+      pitch:integer(event.pitch,0,127,'pitch'),velocity:integer(event.velocity,1,127,'velocity')};
+  }).sort((a,b)=>a.start-b.start);
+  if (hasControls) track.controls=Array.from({length:controls.length},(_,i)=>{
+    const change=controls[i];
+    record(change,controlKeys,'MIDI control');
+    const controller=integer(change.controller,0,PROGRAM,'MIDI controller');
+    return {tick:integer(change.tick,0,roll.ticks,'control time'),controller,
+      value:integer(change.value,0,controller===BEND?16383:127,'control value')};
+  }).sort((a,b)=>a.tick-b.tick);
+}
+
+function lane(input,texel,midi,bars,roll) {
   const hasPatch=input!=null && Object.hasOwn(input,'patch');
   const hasHold=input!=null && Object.hasOwn(input,'hold');
-  const keys=hasPatch?[...laneKeys,'patch']:laneKeys;
-  record(input,hasHold?[...keys,'hold']:keys,'track');
+  const keys=roll?[...rollKeys,...identityKeys.filter(k=>input!=null && Object.hasOwn(input,k))]:[...laneKeys];
+  if (hasPatch) keys.push('patch');
+  if (hasHold) keys.push('hold');
+  record(input,keys,'track');
   const {instrument,notes,muted}=input;
   check(instruments.includes(instrument),'instrument');
   check(typeof muted==='boolean','mute');
-  check(Array.isArray(notes) && notes.length===bars*STEPS,'note grid');
-  const track={instrument,notes:Array.from({length:notes.length},(_,i)=>{
-    const pitch=notes[i];
-    return pitch===-1?-1:integer(pitch,36,84,'note');
-  }),muted,
+  const track={instrument};
+  if (roll) readRoll(input,track,roll);
+  else {
+    check(Array.isArray(notes) && notes.length===bars*STEPS,'note grid');
+    track.notes=Array.from({length:notes.length},(_,i)=>{
+      const pitch=notes[i];
+      return pitch===-1?-1:integer(pitch,36,84,'note');
+    });
+  }
+  Object.assign(track,{muted,
     level:integer(input.level,0,100,'level'),
     transpose:integer(input.transpose,-12,12,'transpose'),
     preset:integer(input.preset,0,TEXEL_COUNT-1,'preset'),
     color:integer(input.color,0,100,'color'),
-    motion:integer(input.motion,0,100,'motion')};
+    motion:integer(input.motion,0,100,'motion')});
   check(!hasPatch || instrument==='texel','patch assignment');
   if (hasHold) {
     check(instrument==='texel' && typeof input.hold==='boolean','note hold');
@@ -73,16 +114,29 @@ function lane(input,texel,midi,bars) {
 }
 
 export function validateTrack(input,{texel=null}={}) {
+  // Preset operations have a single track. Check the exact song boundary
+  // when it is applied to a document with known length and PPQ.
+  if (input!=null && Object.hasOwn(input,'events'))
+    return lane(input,texel,false,null,{ticks:MAX_BARS*4*MAX_PPQ,remaining:MAX_EVENTS});
   return lane(input,texel,false,integer(input?.notes?.length/STEPS,1,MAX_BARS,'note grid'));
 }
 
 function document(input,texel,midi) {
-  record(input,input?.version===2?[...documentKeys,'bars']:documentKeys,'document');
-  if (input.version!==1 && input.version!==2) throw new TypeError('Unsupported TuneBuild project version.');
-  const bars=input.version===1?1:integer(input.bars,2,MAX_BARS,'bar count');
+  const version=input?.version;
+  if (![1,2,3].includes(version)) throw new TypeError('Unsupported TuneBuild project version.');
+  record(input,version===3?[...documentKeys,'bars','ppq']:version===2?[...documentKeys,'bars']:documentKeys,'document');
+  const bars=version===1?1:integer(input.bars,version===3?1:2,MAX_BARS,'bar count');
   const title=label(input.title,'title');
   const bpm=integer(input.bpm,60,180,'tempo');
-  check(Array.isArray(input.tracks) && input.tracks.length===4,'track count');
+  check(Array.isArray(input.tracks),'track count');
+  if (version===3) {
+    const ppq=integer(input.ppq,1,MAX_PPQ,'ticks per beat');
+    const count=integer(input.tracks.length,1,MAX_TRACKS,'track count');
+    const roll={ticks:bars*4*ppq,remaining:MAX_EVENTS};
+    const tracks=Array.from({length:count},(_,i)=>lane(input.tracks[i],texel,midi,bars,roll));
+    return {version,title,bpm,bars,ppq,tracks};
+  }
+  check(input.tracks.length===4,'track count');
   const tracks=Array.from({length:4},(_,i)=>lane(input.tracks[i],texel,midi,bars));
   return withBars({version:1,title,bpm,tracks},bars);
 }
@@ -96,11 +150,15 @@ export function createProject({texel=null}={}) {
 }
 
 export function validateProject(input,{texel=null}={}) {
-  return document(input,texel,false);
+  const value=document(input,texel,false);
+  if (value.version===3) checkedJSON(value);
+  return value;
 }
 
 export function encodeMidi(project) {
-  return midiFile(document(project,null,true));
+  const value=document(project,null,true);
+  if (value.version===3) checkedJSON(value);
+  return midiFile(value);
 }
 
 function checkSize(n) {
@@ -132,10 +190,14 @@ export async function readProject(file,{texel=null,signal}={}) {
   return parseProject(bytes,{texel});
 }
 
-export function serializeProject(project,options) {
-  const json=JSON.stringify(validateProject(project,options));
+function checkedJSON(project) {
+  const json=JSON.stringify(project);
   checkSize(new TextEncoder().encode(json).length);
   return json;
+}
+
+export function serializeProject(project,{texel=null}={}) {
+  return checkedJSON(document(project,texel,false));
 }
 
 // Canonical strings isolate every revision from its caller. Validate and

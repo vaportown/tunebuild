@@ -221,8 +221,8 @@ struct Check {
         try expect(try await editor.snapshot() == entered, "Redo step input")
         let bars = try await editor.view.callAsyncJavaScript("""
             const p=window.tuneStudio.snapshot();
-            return p.version===2 && p.bars===2 && p.tracks.every(t=>t.notes.length===32) &&
-              p.tracks[0].notes.includes(67);
+            return p.version===3 && p.bars===2 && p.tracks.every(t=>Array.isArray(t.events)) &&
+              p.tracks[0].events.some(n=>n.pitch===67 && n.velocity===100 && n.start===p.ppq*4);
             """, contentWorld: .page)
         try expect(bars as? Bool == true, "Two-bar layout")
         editor.command(.previousBar)
@@ -239,7 +239,7 @@ struct Check {
         let next = try await one.view.callAsyncJavaScript("""
             const p=structuredClone(window.tuneStudio.snapshot());
             if(p.tracks.length!==4) return false;
-            p.tracks[0].notes[0]=61;
+            p.tracks[0].events[0].pitch=61;
             if(!window.tuneStudio.load(p)) return false;
             const title=document.getElementById('title');
             title.value="Test '</script>'";

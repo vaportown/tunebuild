@@ -1,6 +1,6 @@
 # TuneBuild Studio
 
-Edit four tracks, play a loop, and export MIDI or a stereo WAV from one offline HTML file. The Mac and iOS Simulator apps embed that same editor.
+Draw and resize notes in a piano roll, edit velocity across up to 64 tracks, play a loop, and export MIDI or a stereo WAV from one offline HTML file. The Mac and iOS Simulator apps embed that same editor.
 
 ## Build the editor
 
@@ -13,13 +13,13 @@ npm run build
 npm test
 ```
 
-Open `experiments/blood/build/Studio.html` in your browser. Click a step to change a note, choose **Copy bar**, and edit the second bar. Choose **Play** to hear both bars. **Save** downloads a project that preserves the instruments and edits. **Export MIDI** saves the notes. **Export WAV** renders the mix.
+Open `experiments/blood/build/Studio.html` in your browser. Drag a note to change its pitch, choose **Copy bar**, and edit the second bar. Choose **Play** to hear both bars. **Save** downloads a project that preserves the instruments and edits. **Export MIDI** saves the notes. **Export WAV** renders the mix.
 
 `Core.html` uses the same editor without Texel. Use `Studio.html` for projects that include a Texel track. Both documents work without a server or an account. Hosted creation, editing, and Clone run separately.
 
 | To work on | Start with |
 | --- | --- |
-| Steps, bars, and Texel patches | [Use the editor](experiments/blood/README.md) |
+| Piano roll, steps, and Texel patches | [Use the editor](experiments/blood/README.md) |
 | Saved files, MIDI, and playback | [Studio project format](experiments/blood/project/README.md) |
 | Blood UI or the browser host | [Rebuild the runtime](vendor/blood/README.md) |
 | Mac and iOS | [Build the Apple apps](experiments/apple/README.md) |

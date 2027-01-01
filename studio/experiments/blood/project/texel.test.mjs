@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {createProject,history,parseProject,serializeProject} from './index.mjs';
+import {asRoll} from './roll.mjs';
 import {applyFactory,applyPatch,effectivePatch,patchProject,readPatch} from './texel.mjs';
 
 const lane=()=>({...createProject().tracks[0],level:35,transpose:-7,muted:true});
@@ -34,6 +35,22 @@ if (texelModule) {
   const options={texel};
   const custom=()=>texel.validatePatch({...texel.presets[0],name:'Studio control',
     color:.183,motion:.747,level:.625,tune:.25});
+
+  test('v3 keeps a held Texel pass and MIDI event data through factory and patch changes',()=>{
+    const project=asRoll(patchProject({...texel.presets[53],mode:'note',root:29,time:1,duration:30},options));
+    const track=project.tracks[0],event=track.events[0];
+    assert.equal(event.pitch+track.transpose,29);
+    assert.equal(event.duration,project.bars*project.ppq*4);
+    assert.equal(track.hold,true);
+    track.controls=[{tick:0,controller:7,value:96}];
+    const factory=applyFactory(track,3,options);
+    const selected=applyPatch(factory,custom(),options);
+    assert.deepEqual(effectivePatch(selected,options),custom());
+    assert.deepEqual(selected.events,[event]);
+    assert.deepEqual(selected.controls,track.controls);
+    project.tracks[0]=selected;
+    assert.deepEqual(parseProject(serializeProject(project,options),options),project);
+  });
 
   test('a fresh pattern plays the patch at its nearest key and accommodates a stretched pass',()=>{
     const p=patchProject({...texel.presets[53],mode:'note',root:29.1,time:1,duration:30},options);

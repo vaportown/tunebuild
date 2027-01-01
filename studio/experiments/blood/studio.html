@@ -77,6 +77,61 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 #instrument:before{height:23px}#files,footer{padding:5px}#storage{font-size:12px}
 #patches{width:100%}#bank{max-width:150px}
 }
+/* Match the score's pitch rows and instrument colors inside an offline document. */
+main{max-width:1360px}header{padding-bottom:12px}
+#arrange,#transport{padding:10px 15px}
+#editor{padding:0 14px 13px}
+#modes{padding:10px 14px;background:var(--panel);border-inline:1px solid var(--line);justify-content:space-between}
+#editor button,#modes button,#modes select,#editor select,#editor input{height:30px;padding:0 9px;font-size:13px}
+#editor button[aria-pressed=true],#modes button[aria-pressed=true]{background:#213e39;color:var(--accent);border-color:#40796b}
+#editor .row,#modes .row,#properties,#axes,#instrument{gap:6px}
+.tabs{padding:3px;border:1px solid #303641;background:#101217;border-radius:8px}
+.tabs button{background:transparent;color:var(--quiet)}
+#desk{display:grid;grid-template-columns:clamp(136px,16%,204px) minmax(0,1fr);border:1px solid #383f4d;border-radius:9px;overflow:hidden;background:#12151b}
+#editor.stacked :is(#expression,#properties,#center-note,#scroll-up,#scroll-down),#viewport.stacked #ghosts{display:none}
+#chart{min-width:0;position:relative}
+#chart canvas{display:block;width:100%;touch-action:none;outline-offset:-2px}
+#overview{height:50px;cursor:ew-resize}
+#piano{height:clamp(335px,36vw,520px);cursor:crosshair}
+#piano:focus-visible{outline:1px solid #5cdbb8}
+#playline{position:absolute;pointer-events:none;top:50px;bottom:0;width:1px;background:#fff5cf;box-shadow:0 0 5px #ffda77}
+#playline:before{position:absolute;left:-4px;top:0;content:"";border-top:7px solid #fff5cf;border-inline:4px solid transparent}
+#mixer{border-right:1px solid var(--line);background:#191c24;display:flex;flex-direction:column;min-height:0}
+#lane-title{display:flex;align-items:center;justify-content:space-between;height:50px;padding:0 10px;color:var(--quiet);font-size:13px;border-bottom:1px solid var(--line)}
+#mixer button{appearance:none;border:0;cursor:pointer;color:inherit;font:inherit;min-width:0;border-radius:5px;background:transparent}
+#mixer #add-track{background:#303540;font-size:20px;line-height:20px}
+#lanes{height:0;flex:1;overflow:auto;scrollbar-width:thin}
+.track{display:flex;align-items:center;gap:4px;padding:9px 7px;border-bottom:1px solid #2b303a;box-shadow:inset 3px 0 var(--color);font-size:12px}
+.track.current{background:color-mix(in srgb,var(--color) 11%,#191c24);color:var(--color)}
+#lanes .focus-track{padding:0 2px 0 4px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;height:auto}
+.track small{display:block;font:11px/1.7 ui-monospace,monospace;color:var(--quiet)}
+#lanes button:last-child{background:#262b34;padding:2px 7px;color:var(--quiet)}
+#lanes button:last-child[aria-pressed=true]{background:#81513a;color:#fff}
+#axes,#properties{padding:9px 0;border-bottom:1px solid var(--line)}
+.position{flex:1;min-width:90px}.position input{flex:1;width:0;accent-color:var(--accent)}
+#note-name{font:600 13px ui-monospace,monospace;color:var(--lane,var(--accent));min-width:38px}
+#properties input{width:75px;padding:0 5px;font-variant-numeric:tabular-nums}
+#properties #roll-start,#properties #roll-duration{width:96px}
+#ticks,#pattern-help{color:var(--quiet);font-size:12px}
+#roll-mix input{width:64px}#roll-mix #track-name{width:136px}
+#editor:not(.pattern) #surface{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:100%;overflow:hidden}
+#editor:not(.pattern) :is(#duplicate,#clear,#pattern-help),#editor.pattern :is(#roll-pane,#roll-mix){display:none}
+#instrument{border:0;margin-top:10px;padding-top:0}
+#editor #remove-track{color:#ecb0a3}
+@media(max-width:780px){
+#editor{padding:0 5px 9px}#modes,#arrange,#transport{padding:7px 8px}
+#desk{display:flex;flex-direction:column}#mixer{flex-direction:row;border-bottom:1px solid var(--line);border-right:0}
+#lane-title{padding:0 4px;height:46px}#lane-title b{display:none}
+#lanes{display:flex;flex:1;min-width:0;height:auto;overflow-x:auto}
+.track{min-width:118px;width:132px;flex:none;padding:4px 5px}
+#piano{height:340px}#overview{height:39px}#playline{top:39px}
+#editor button,#modes button,#modes select,#editor select,#editor input{padding:0 7px}
+#editor label{gap:4px}#roll-mix{width:100%}
+#properties input,#roll-mix input{width:56px}
+#properties #roll-start,#properties #roll-duration{width:78px}
+#viewport{row-gap:4px}#axes .position{min-width:130px}
+#editor #instrument-choice{max-width:180px}
+}
 </style>
 <main>
 <header>
@@ -99,18 +154,60 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 <label>Bar <select id="bar"></select></label><button id="next-bar" aria-label="Next bar">›</button>
 <span id="duration"></span></div>
 <div class="row"><button id="insert-bar" title="Insert an empty bar after this bar">+ Insert bar</button>
-<button id="copy-bar" title="Duplicate this bar and all four tracks">Copy bar</button>
-<button id="delete-bar" class="faint" title="Remove this bar and all four tracks">Delete bar</button></div>
+<button id="copy-bar" title="Duplicate this bar and all tracks">Copy bar</button>
+<button id="delete-bar" class="faint" title="Remove this bar across all tracks">Delete bar</button></div>
 <div id="ribbon" role="group" aria-label="Song overview" hidden></div>
 </section>
+<section id="modes" aria-label="Editor view">
+<div class="row tabs"><button id="roll-mode" aria-pressed="true">Piano roll</button><button id="tracks-mode" aria-pressed="false" title="See four instrument lanes together">Tracks</button><button id="pattern-mode" aria-pressed="false">Steps</button></div>
+<div class="row" id="viewport">
+<label>Snap<select id="resolution"><option value="0">Off</option><option value="1">1/4</option><option value="2">1/8</option><option value="3">1/8T</option><option value="4" selected>1/16</option><option value="8">1/32</option></select></label>
+<button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
+<button id="fit" title="Show the whole song">Fit</button>
+<button id="ghosts" aria-pressed="true" title="Show the other tracks behind this one">All tracks</button>
+</div>
+</section>
 <div id="editor">
-<div id="surface"><canvas id="back"></canvas><canvas id="labels"></canvas><div id="access"></div></div>
+<div id="roll-pane">
+<div id="desk">
+<div id="mixer"><div id="lane-title"><b>Tracks</b><button id="add-track" aria-label="Add track">+</button></div><div id="lanes"></div></div>
+<div id="chart">
+<canvas id="overview" aria-label="Full arrangement. Drag to navigate." tabindex="0"></canvas>
+<canvas id="piano" tabindex="0" aria-label="Piano roll. Draw or select notes and drag their right edges to resize."></canvas>
+<div id="playline" hidden></div>
+</div></div>
+<section id="axes">
+<label><select id="expression" aria-label="Controller lane"><option value="-1">Velocity</option><option value="7">Volume</option><option value="10">Pan</option><option value="11">Expression</option><option value="64">Sustain</option><option value="128">Pitch bend</option></select></label>
+<div class="row">
+<button id="scroll-down" aria-label="Lower pitches">↓</button><button id="scroll-up" aria-label="Higher pitches">↑</button>
+<button id="center-note" title="Center the selected pitch">Center</button>
+</div>
+<label class="position">Scroll<input id="pan-time" type="range" min="0" step="1" value="0" aria-label="Scroll timeline"></label>
+<button id="loop-window" aria-pressed="false" title="Repeat the visible range">Loop view</button>
+</section>
+<section id="properties">
+<strong id="note-name">Note</strong>
+<label>Pitch<input id="roll-pitch" type="number" min="0" max="127"></label>
+<label>Start<input id="roll-start" type="number" min="0" title="Start tick from the beginning of the song"></label>
+<label>Length<input id="roll-duration" type="number" min="1" title="Length in MIDI ticks"></label>
+<label>Velocity<input id="roll-velocity" type="number" min="1" max="127"></label>
+<button id="duplicate-note">Duplicate</button><button id="delete-note">Delete</button>
+<span id="ticks"></span>
+</section>
+</div>
+<div id="surface" inert><canvas id="back"></canvas><canvas id="labels"></canvas><div id="access"></div></div>
 <section id="instrument">
 <span id="voice">Track 1</span>
 <select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
 <div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
 <button id="hold" aria-pressed="false" title="Keep each key down until the next note or the end of the arrangement">Hold to next note</button>
 <button id="import">Load patch</button><button id="preset">Save patch</button></div>
+<div class="row" id="roll-mix"><input id="track-name" maxlength="96" placeholder="Name track" aria-label="Track name">
+<label>Level<input id="roll-level" type="number" min="0" max="100"></label>
+<label>Transpose<input id="roll-transpose" type="number" min="-12" max="12"></label>
+<label id="tone-value">Color<input id="roll-color" type="number" min="0" max="100"></label><label id="motion-value">Motion<input id="roll-motion" type="number" min="0" max="100"></label>
+<button id="remove-track" class="faint">Remove track</button></div>
+<span id="pattern-help">First attack in each sixteenth, pitches 36–84. Use the roll to edit every note.</span>
 <button id="duplicate" class="faint" title="Repeat the first eight steps on this track in the current bar">Copy first 8</button>
 <button class="faint" id="clear" title="Clear this track in the current bar">Clear 16 steps</button>
 </section>
@@ -118,7 +215,7 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 <section id="files"><output id="sound">Loading the studio…</output>
 <button id="import-midi">Import MIDI</button><button id="midi">Export MIDI</button><button id="wav">Export WAV</button></section>
 <output id="error" hidden></output>
-<footer><span>Tap a step to add or select a note. Use M to mute a track.</span><span>16 steps per bar · 4/4</span></footer>
+<footer><span id="tips">Tap to draw. Drag a note to move it or its end to resize. Drag the ruler to seek.</span><span>4/4</span></footer>
 <input hidden id="project-file" type="file" accept=".json,application/json">
 <input hidden id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
 <input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.txl2,.vstpreset,application/json,application/octet-stream">

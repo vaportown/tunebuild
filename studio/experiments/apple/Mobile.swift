@@ -199,8 +199,8 @@ final class StudioController: UIViewController, UIDocumentPickerDelegate {
             requestOpen(url)
         }
         page.make.copyPrompt = { [weak self] in
-            self?.dirty == true ? "Replace your unsaved Studio edits with a four-track MIDI copy?" :
-                "Open a four-track MIDI copy as a new Studio project?"
+            self?.dirty == true ? "Replace your unsaved Studio edits with a MIDI copy?" :
+                "Open a MIDI copy as a new Studio project?"
         }
         page.make.onCopy = { [weak self, weak page] bytes in
             guard let self, let page, page === online, page.make.active else { throw ProjectError.unavailable }

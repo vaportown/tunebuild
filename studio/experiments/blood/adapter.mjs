@@ -1,11 +1,14 @@
 import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
 import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
-import {barCount,STEPS,visibleBar,writeBar} from './project/arrangement.mjs';
+import {barCount,STEPS} from './project/arrangement.mjs';
+import {pattern,writePattern,editPattern} from './pattern.mjs';
+import {pianoRoll} from './piano.mjs';
+import {color} from './piano-draw.mjs';
 import {importBase64,readMidi} from './project/midi-import.mjs';
 import {kitPitch} from './project/notes.mjs';
 import {base64} from './audio/export.mjs';
-import {arranger,colors} from './arranger.mjs';
+import {arranger} from './arranger.mjs';
 import {transport} from './transport.mjs';
 import {attach} from './surface.mjs';
 export {asset} from './surface.mjs';
@@ -13,13 +16,22 @@ export {asset} from './surface.mjs';
 const get=id=>document.getElementById(id);
 const surface=get('surface'),bank=get('bank'),choice=get('instrument-choice');
 const options={texel},revisions=history(createProject(options),options);
-let project=revisions.current,lane=0,step=0,bar=0,ui,player,reading,typing,arrangement;
+let project=revisions.current,lane=0,step=0,bar=0,ui,roll,player,reading,typing,arrangement;
 let saved=serializeProject(project,options),gesture=false,download;
 const native=window.webkit?.messageHandlers;
 const encode=()=>serializeProject(project,options);
 const selection=()=>({project,lane,bar,step:bar*STEPS+step});
 const selected=()=>project.tracks[lane];
-const loadPanel=()=>ui.load(visibleBar(project,bar),lane,step);
+function loadPanel() {
+  if (!roll?.shown()) ui.load(pattern(project,bar,lane),lane%4,step);
+}
+function playback() {
+  if (roll.shown()) return {...selection(),...roll.state()};
+  if (project.version!==3) return selection();
+  const i=selection().step,cursor=Math.floor(i*project.ppq/4);
+  const eventIndex=selected().events.findIndex(e=>Math.floor(4*e.start/project.ppq)===i);
+  return {...selection(),cursor,eventIndex};
+}
 const dirty=()=>encode()!==saved;
 
 function report(error) {
@@ -29,19 +41,26 @@ function report(error) {
 }
 
 function status() {
-  const track=selected(),note=track.notes[selection().step];
+  const track=selected();
+  if (roll?.shown()||project.version===3) {
+    const n=roll.state().project?.tracks[lane]?.events.length??0;
+    get('sound').textContent=[player?.label,'Track '+(lane+1),'Bar '+(bar+1),track.muted?'Muted':n+(n===1?' note':' notes')].filter(Boolean).join('  ·  ');
+    return;
+  }
+  const note=track.notes[selection().step];
   const detail=track.muted?'Muted':note<0?'Empty':track.instrument==='kit'?'Drums':'MIDI '+(note+track.transpose);
   get('sound').textContent=[player?.label,'Track '+(lane+1),'Bar '+(bar+1),'Step '+(step+1),detail].filter(Boolean).join('  ·  ');
 }
 
-function refresh() {
+function refresh(flags) {
   const track=selected(),synth=track.instrument==='texel';
   surface.classList.toggle('texel',synth);
   get('voice').textContent='Track '+(lane+1);
-  get('instrument').style.setProperty('--lane',colors[lane]);
+  get('instrument').style.setProperty('--lane',color(lane));
   choice.value=track.instrument;
   get('patches').hidden=!synth;
   if (synth) {
+    get('hold').hidden=project.version===3;
     get('hold').setAttribute('aria-pressed',String(!!track.hold));
     const custom=bank.querySelector('option[value="custom"]');
     if (track.patch) {
@@ -57,12 +76,14 @@ function refresh() {
   get('undo').disabled=!revisions.canUndo;
   get('redo').disabled=!revisions.canRedo;
   get('play').disabled=false;
-  get('audition').disabled=track.muted || !track.level || track.notes[selection().step]<0;
+  get('audition').disabled=track.muted || !track.level ||
+    (project.version===3?track.events.every(e=>Math.floor(e.start*4/project.ppq)!==selection().step):track.notes[selection().step]<0);
   const changed=dirty();
   get('copy-notice').hidden=!changed || download!==project;
   get('storage').textContent=changed?'Unsaved edits':'Local project';
   get('storage').classList.toggle('unsaved',changed);
   arrangement();
+  roll.load(project,lane,bar,flags);
   status();
 }
 
@@ -70,16 +91,17 @@ function navigate(index,follow=false) {
   if (bar===index || index<0 || index>=barCount(project)) return;
   if (!follow) player.stop();
   bar=index;
+  if (!follow) step=0;
   loadPanel();
-  refresh();
+  refresh({following:follow});
 }
 
 function highlight(absoluteStep) {
   if (absoluteStep>=0 && !gesture) navigate(Math.floor(absoluteStep/STEPS),true);
-  ui.head(absoluteStep<0?-1:absoluteStep%STEPS);
+  if (!roll.shown()) ui.head(absoluteStep<0?-1:absoluteStep%STEPS);
 }
 
-function change(next,{grid=false,open=false,field,group,at=bar,imported=false,transfer=false}={}) {
+function change(next,{grid=false,open=false,field,group,at=bar,trackIndex=lane,imported=false,transfer=false}={}) {
   // Validate before changing history, audio, or the live document.
   const value=validateProject(next,options);
   const json=serializeProject(value,options);
@@ -98,10 +120,12 @@ function change(next,{grid=false,open=false,field,group,at=bar,imported=false,tr
   } else {
     project=revisions.push(value,{group});
     bar=Math.min(at,barCount(project)-1);
+    lane=Math.min(trackIndex,project.tracks.length-1);
     native?.studio?.postMessage('changed');
   }
   if (!grid && !field) loadPanel();
-  refresh();
+  refresh({reset:open||transfer});
+  if (imported) roll.switchMode('roll');
   if (!open && !transfer && field!=='title') document.dispatchEvent(new Event('studio:edited'));
 }
 
@@ -122,16 +146,18 @@ function undoOrRedo(direction) {
   reading?.abort();
   player.edit();
   project=revisions[direction]();
+  lane=Math.min(lane,project.tracks.length-1);
   bar=Math.min(bar,barCount(project)-1);
   loadPanel();
   native?.studio?.postMessage('changed');
   report();
-  refresh();
+  refresh({restore:true});
 }
 
 function update(row,column,tracks,drag) {
-  if (row!==lane || column!==step) player.select();
-  lane=row;
+  if (roll.shown()) return;
+  const nextLane=Math.floor(lane/4)*4+row;
+  if (nextLane!==lane || column!==step) player.select();
   step=column;
   // Blood keeps the live slider value. Commit once, on release.
   if (drag) {
@@ -140,7 +166,11 @@ function update(row,column,tracks,drag) {
     return;
   }
   gesture=false;
-  change(writeBar(project,bar,tracks),{grid:true});
+  try {
+    const next=writePattern(project,bar,lane,tracks,row);
+    if (nextLane<project.tracks.length) lane=nextLane;
+    change(next,{grid:true,trackIndex:nextLane});
+  } catch (error) {loadPanel();report(error);}
 }
 
 function filename(extension) {
@@ -255,12 +285,13 @@ function showMidi(text) {
   get('midi-info').hidden=false;
 }
 
-function applyMidi({project:next,notes,shifted,omitted}) {
+function applyMidi({project:next,notes}) {
   change(next,{open:true,imported:true});
   get('import-midi').classList.remove('prompt');
   document.dispatchEvent(new Event('studio:midi'));
-  showMidi('Imported '+notes+' note starts into four tracks. Notes snap to sixteenths with one-step gates and one velocity per track. '+
-    shifted+' shifted by octaves. '+omitted+' omitted. Keep the original MIDI for the full performance.');
+  const n=next.tracks.length;
+  showMidi('Imported '+notes+(notes===1?' note':' notes')+' on '+n+(n===1?' track.':' tracks.')+
+    ' Timing, length, and velocity are editable in the piano roll.');
   return true;
 }
 
@@ -268,7 +299,7 @@ function importSource() {
   const kind=new URLSearchParams(location.search).get('import');
   if (kind==='midi') {
     get('import-midi').classList.add('prompt');
-    showMidi('Choose Import MIDI to edit a local .mid file up to 2 MiB. Studio uses one tempo, four tracks, and a 4/4 grid.');
+    showMidi('Choose Import MIDI to edit a local .mid file up to 2 MiB. Studio uses one tempo, up to 64 tracks, and 4/4.');
   } else if (kind!=='texel' || !texel) return;
   if (window.parent===window || !['http:','https:'].includes(location.protocol)) return;
   const {origin}=location;
@@ -300,6 +331,18 @@ function importSource() {
 function noteOn(note,velocity,channel) {
   if (![note,velocity,channel].every(Number.isInteger) || note<0 || note>127 ||
       velocity<1 || velocity>127 || channel<0 || channel>15) return false;
+  if (roll.shown()) return roll.record(note,velocity);
+  if (project.version===3) {
+    const at=selection().step,ppq=project.ppq;
+    const pitch=note-selected().transpose;
+    if (pitch<0||pitch>127) return false;
+    const next=structuredClone(project),start=Math.floor(at*ppq/4);
+    next.tracks[lane].events.push({pitch,velocity,start,duration:Math.max(1,Math.round(ppq/4))});
+    const cursor=Math.min(at+1,project.bars*STEPS-1);
+    step=cursor%STEPS;
+    change(next,{at:Math.floor(cursor/STEPS)});
+    return true;
+  }
   const track=selected(),kit=track.instrument==='kit';
   const key=kit?kitPitch(note):note;
   const pitch=key-track.transpose;
@@ -332,7 +375,21 @@ function command(name) {
 
 function ready(panel) {
   ui=panel;
-  player=transport({get,selection,head:highlight,status,report,save,filename,bridge:native?.studioAudio});
+  player=transport({get,selection:playback,head:highlight,playhead:tick=>roll.playhead(tick),status,report,save,filename,bridge:native?.studioAudio});
+  roll=pianoRoll({get,ui,report,commit:(value,trackIndex)=>change(value,{trackIndex}),
+    focus(index,measure) {
+      player.select();
+      lane=index;bar=measure;step=0;
+      loadPanel();refresh();
+    },
+    seek(tick) {
+      const ppq=roll.state().project.ppq;
+      const absolute=Math.floor(tick*4/ppq);
+      bar=Math.floor(absolute/STEPS);step=absolute%STEPS;
+      refresh({following:true});
+      player.seek(tick);
+    },
+  });
   arrangement=arranger({get,selection,navigate,replace:(next,at)=>change(next,{at})});
   if (texel) {
     choice.add(new Option('Texel','texel'));
@@ -348,6 +405,7 @@ function ready(panel) {
     });
   }
   choice.onchange=()=>edit((p,t)=>{
+    delete t.channel;delete t.program;
     if (choice.value==='texel') p.tracks[lane]=applyFactory(t,t.preset,options);
     else {t.instrument=choice.value;delete t.patch;delete t.hold;}
   });
@@ -359,8 +417,8 @@ function ready(panel) {
   bindField('title');
   bindField('bpm');
   document.addEventListener('keydown',shortcut);
-  get('clear').onclick=()=>edit((p,t)=>t.notes.fill(-1,bar*STEPS,(bar+1)*STEPS));
-  get('duplicate').onclick=()=>edit((p,t)=>t.notes.copyWithin(bar*STEPS+8,bar*STEPS,bar*STEPS+8));
+  get('clear').onclick=()=>edit((p,t)=>editPattern(p,t,bar,false));
+  get('duplicate').onclick=()=>edit((p,t)=>editPattern(p,t,bar,true));
   get('undo').onclick=()=>undoOrRedo('undo');
   get('redo').onclick=()=>undoOrRedo('redo');
   get('new').onclick=()=>replaceDocument(createProject(options));
@@ -389,7 +447,7 @@ function ready(panel) {
     download=undefined;
     refresh();
   };
-  get('midi').onclick=()=>save('mid',encodeMidi(project)).catch(report);
+  get('midi').onclick=async()=>{try {await save('mid',encodeMidi(project));} catch (error) {report(error);}};
   get('preset').onclick=()=>save('vstpreset',texel.vstPreset(effectivePatch(selected(),options))).catch(report);
   window.tuneStudio=Object.freeze({
     snapshot:()=>structuredClone(project),

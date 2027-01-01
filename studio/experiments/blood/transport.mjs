@@ -2,9 +2,29 @@ import {createJobs} from './audio/jobs.mjs';
 import {writeWav} from './audio/export.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
 import {auditionSeconds} from './project/notes.mjs';
+import {rate,rollPlayback} from './audio/timing.mjs';
 
-const rate=44100;
 const frame=(step,bpm)=>Math.round(step*15*rate/bpm);
+
+function playback(selection,kind,loop) {
+  const {project,lane,step}=selection;
+  if (project.version===3) return rollPlayback(selection,kind,loop);
+  const audition=kind==='audition',count=audition?1:barCount(project);
+  const total=audition?Math.round(auditionSeconds(project.tracks[lane],project.bpm)*rate):frame(count*STEPS,project.bpm);
+  const edges=Array.from({length:count+1},(_,i)=>i===count?total:frame(i*STEPS,project.bpm));
+  const first={from:0,count,total,edges,options:audition?{soloTrack:lane,soloStep:step}:{}};
+  return {first,repeat:first,length:total};
+}
+
+function blockAt({first,repeat},index) {
+  if (index<first.count) return {span:first,block:index,base:0};
+  const i=index-first.count;
+  return {span:repeat,block:i%repeat.count,base:first.total+Math.floor(i/repeat.count)*repeat.total};
+}
+
+function positionAt({first,repeat},elapsed) {
+  return elapsed<first.total?first.from+elapsed:repeat.from+(elapsed-first.total)%repeat.total;
+}
 
 function waveform(canvas) {
   const {width,height}=canvas,ctx=canvas.getContext('2d');
@@ -18,7 +38,7 @@ function waveform(canvas) {
     }
   }
   function add({left,right},offset,total) {
-    for (let i=0;i<left.length;i++) {
+    for (let i=0;i<left.length && i+offset<total;i++) {
       const j=Math.floor((i+offset)*peaks.length/total);
       peaks[j]=Math.max(peaks[j],Math.abs(left[i]),Math.abs(right[i]));
     }
@@ -28,7 +48,7 @@ function waveform(canvas) {
 
 // Buffer at most three bars. Schedule from integer frame offsets on one
 // AudioContext clock. Animation and worker reply timing never set the beat.
-export function transport({get,selection,head,status,report,save,filename,bridge}) {
+export function transport({get,selection,head,playhead,status,report,save,filename,bridge}) {
   const jobs=createJobs(__AUDIO_WORKER__);
   const play=get('play'),loop=get('loop'),clock=get('clock'),wav=get('wav');
   const wave=waveform(get('meter'));
@@ -37,7 +57,7 @@ export function transport({get,selection,head,status,report,save,filename,bridge
   function highlight(step) {
     if (step===lit) return;
     lit=step;
-    head(step);
+    head?.(step);
     const inBar=step%STEPS;
     clock.textContent=step<0?'1.01':(1+Math.floor(inBar/4))+'.0'+(inBar%4);
   }
@@ -56,6 +76,7 @@ export function transport({get,selection,head,status,report,save,filename,bridge
     play.classList.remove('playing');
     play.textContent='▶ Play';
     highlight(-1);
+    if (prior?.project.version===3 && prior.kind!=='wav') playhead?.(-1);
     wave.draw();
     status();
   }
@@ -67,15 +88,15 @@ export function transport({get,selection,head,status,report,save,filename,bridge
 
   function schedule(run,mix) {
     const {left,right}=mix;
-    const {count,project,total}=run;
+    const i=run.next++,{span,block,base}=blockAt(run,i);
+    const offset=span.edges[block];
+    if (left.length!==span.edges[block+1]-offset) throw Error('The instrument returned a different bar length.');
     const buffer=audio.createBuffer(2,left.length,rate);
     buffer.copyToChannel(left,0);
     buffer.copyToChannel(right,1);
-    const i=run.next++,bar=i%count;
-    const offset=frame(bar*STEPS,project.bpm);
     const node=audio.createBufferSource();
     node.buffer=buffer;
-    node.loop=run.kind==='play' && count===1 && loop.ariaPressed==='true';
+    node.loop=run.kind==='play' && span===run.repeat && span.count===1 && loop.ariaPressed==='true';
     node.connect(audio.destination);
     node.onended=()=>{
       if (run!==active) return;
@@ -85,10 +106,15 @@ export function transport({get,selection,head,status,report,save,filename,bridge
       else pump(run);
     };
     run.nodes.set(i,node);
-    wave.add(mix,offset,total);
-    const when=run.start+(Math.floor(i/count)*total+offset)/rate;
+    wave.add(mix,span.from+offset,run.length);
+    const when=run.start+(base+offset)/rate;
     if (when<audio.currentTime) throw Error('Playback fell behind. Export WAV to hear the complete song.');
     node.start(when);
+  }
+
+  function read(run,index) {
+    const {span,block}=blockAt(run,index);
+    return block?jobs.next():jobs.render(run.project,span.options);
   }
 
   async function pump(run) {
@@ -97,7 +123,7 @@ export function transport({get,selection,head,status,report,save,filename,bridge
     try {
       while (run.nodes.size<3 && run.next<run.limit) {
         const i=run.next;
-        const mix=i%run.count===0?await jobs.render(run.project):await jobs.next();
+        const mix=await read(run,i);
         if (run!==active) return;
         if (run.next!==i || i>=run.limit) continue;
         schedule(run,mix);
@@ -106,25 +132,44 @@ export function transport({get,selection,head,status,report,save,filename,bridge
     finally {run.pumping=false;}
   }
 
+  function position(run) {
+    const elapsed=Math.max(0,Math.floor((audio.currentTime-run.start)*rate));
+    if (run.project.version===3) {
+      if (run.kind==='audition') return run.first.from;
+      if (loop.ariaPressed!=='true' && elapsed>=run.first.total) return run.length-1;
+    }
+    return positionAt(run,elapsed);
+  }
   function tick(run) {
     if (run!==active) return;
-    const elapsed=Math.max(0,Math.floor((audio.currentTime-run.start)*rate));
-    const position=elapsed%run.total;
-    let step=Math.floor(position*run.project.bpm/(15*rate));
-    if (position>=frame(step+1,run.project.bpm)) step++;
-    highlight(run.kind==='audition'?run.step:step);
-    wave.draw(position/run.total);
+    const pos=position(run);
+    let step=Math.floor(pos*run.project.bpm/(15*rate));
+    if (pos>=frame(step+1,run.project.bpm)) step++;
+    const roll=run.project.version===3;
+    highlight(!roll && run.kind==='audition'?run.step:step);
+    if (roll) {
+      const ticksPerFrame=run.project.ppq*run.project.bpm/(60*rate);
+      const tick=pos*ticksPerFrame,nearest=Math.round(tick);
+      // Rounding a tick to a frame and back must not move the editor into
+      // the preceding measure at a seek point or loop boundary.
+      playhead?.(Math.abs(tick-nearest)<=ticksPerFrame/2?nearest:tick);
+    }
+    wave.draw(pos/run.length);
     raf=requestAnimationFrame(()=>tick(run));
   }
 
-  async function render(kind) {
+  async function render(kind,overrides) {
+    const selected={...selection(),...overrides};
     stop();
-    const {project,lane,step}=selection();
-    const audition=kind==='audition',count=audition?1:barCount(project);
-    const total=audition?Math.round(auditionSeconds(project.tracks[lane],project.bpm)*rate):frame(count*STEPS,project.bpm);
-    const run=active={kind,project,step,count,total,controller:new AbortController(),
-      label:'Rendering…',nodes:new Map(),next:0,limit:count};
+    const {project,step}=selected;
+    const audition=kind==='audition',looping=kind==='play' && loop.ariaPressed==='true';
+    let run;
     try {
+      const {first,repeat,length}=playback(selected,kind,looping);
+      const {count,total}=first;
+      const limit=!looping?count:repeat.count>1?Infinity:count+(repeat===first?0:1);
+      run=active={kind,project,step,first,repeat,length,controller:new AbortController(),
+        label:'Rendering…',nodes:new Map(),next:0,limit};
       report();
       play.classList.add('playing');
       play.textContent='■ Stop';
@@ -141,22 +186,25 @@ export function transport({get,selection,head,status,report,save,filename,bridge
         return;
       }
       audio??=new AudioContext({sampleRate:rate});
-      const [first]=await Promise.all([
-        jobs.render(project,audition?{soloTrack:lane,soloStep:step}:{}),
+      const [initial]=await Promise.all([
+        read(run,0),
         audio.resume(),
       ]);
       if (run!==active) return;
-      const second=count>1?await jobs.next():null;
+      const second=run.limit>1?await read(run,1):null;
       if (run!==active) return;
-      if (count>1 && loop.ariaPressed==='true') run.limit=Infinity;
+      if (project.version!==3 && count>1) run.limit=loop.ariaPressed==='true'?Infinity:count;
       run.start=audio.currentTime+.08;
-      schedule(run,first);
+      schedule(run,initial);
       if (second) schedule(run,second);
       run.label=audition?'Auditioning':'Playing';
       status();
       tick(run);
       pump(run);
-    } catch (error) {fail(run,error);}
+    } catch (error) {
+      if (run) fail(run,error);
+      else report(error);
+    }
   }
 
   play.onclick=()=>active?stop():render('play');
@@ -164,13 +212,19 @@ export function transport({get,selection,head,status,report,save,filename,bridge
     const enabled=loop.ariaPressed!=='true';
     loop.ariaPressed=String(enabled);
     const run=active;
-    if (run?.kind!=='play' || !run.nodes.size) return;
-    if (run.count===1) {
+    if (run?.kind!=='play') return;
+    if (run.project.version===3) {
+      const cursor=run.start===undefined?selection().cursor:
+        Math.round(position(run)*run.project.ppq*run.project.bpm/(60*rate));
+      return render('play',{cursor});
+    }
+    if (!run.nodes.size) return;
+    if (run.first.count===1) {
       run.nodes.get(0).loop=enabled;
       return;
     }
-    const cycle=Math.floor(Math.max(0,audio.currentTime-run.start)*rate/run.total);
-    run.limit=enabled?Infinity:(cycle+1)*run.count;
+    const cycle=Math.floor(Math.max(0,audio.currentTime-run.start)*rate/run.first.total);
+    run.limit=enabled?Infinity:(cycle+1)*run.first.count;
     for (const [i,node] of run.nodes) if (i>=run.limit) {
       detach(node);
       run.nodes.delete(i);
@@ -187,6 +241,13 @@ export function transport({get,selection,head,status,report,save,filename,bridge
   });
   return {
     stop,
+    get playing(){return active?.kind==='play';},
+    play(cursor=selection().cursor){return render('play',{cursor});},
+    seek(cursor){
+      if (active?.kind==='play') return render('play',{cursor});
+      if (active?.kind==='audition') stop();
+    },
+    audition(lane,eventIndex){return render('audition',{lane,eventIndex});},
     get label(){return active?.label??'';},
     select(){if (active?.kind==='audition') stop();},
     edit(){stop();wave.clear();},

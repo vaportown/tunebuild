@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createProject,encodeMidi,history,MAX_PROJECT_BYTES,parseProject,
   readProject,serializeProject,validateProject} from './index.mjs';
 import {soundingPitch} from './notes.mjs';
+import {asRoll,rollTrack} from './roll.mjs';
 
 test('a new project opens offline, round-trips Unicode and keeps one isolated control note',async()=>{
   const p=createProject();
@@ -19,6 +20,68 @@ test('a new project opens offline, round-trips Unicode and keeps one isolated co
   fresh.tracks[0].notes[0]=84;
   assert.equal(opened.tracks[0].notes[0],60);
   assert.equal(fresh.tracks[1].notes[0],-1);
+});
+
+test('v3 keeps equal notes, controls and silent tracks through save, undo and redo',()=>{
+  const p=asRoll(createProject());
+  const t=p.tracks[0];
+  assert.equal(asRoll(p),p);
+  t.name='Keys 🎹';
+  t.channel=15;
+  t.program=127;
+  t.events.push({start:1919,duration:1,pitch:127,velocity:1},{...t.events[0],velocity:17});
+  t.controls=[{tick:1920,controller:64,value:0},{tick:0,controller:128,value:0}];
+  p.tracks.push(rollTrack('kit'));
+  const stack=history(p),saved=stack.current;
+  assert.deepEqual(saved.tracks[0].events.map(e=>e.velocity),[100,17,1]);
+  assert.deepEqual(saved.tracks[0].controls.map(e=>e.tick),[0,1920]);
+  assert.deepEqual(parseProject(serializeProject(p)),saved);
+  t.events[0].velocity=1;
+  t.controls[0].tick=1900;
+  const next=stack.push(p);
+  assert.deepEqual(stack.undo(),saved);
+  assert.deepEqual(stack.redo(),next);
+  const empty={...p,tracks:[rollTrack()]};
+  assert.deepEqual(history(empty).current,empty);
+});
+
+test('v3 rejects malformed tracks, unbounded events and extra fields without changing history',()=>{
+  const original=asRoll(createProject()),stack=history(original);
+  const redo=stack.push({...original,title:'Next'});
+  stack.undo();
+  const bad=[
+    p=>p.version=4,p=>p.bars=0,p=>p.bars=257,p=>delete p.bars,p=>p.ppq=0,p=>p.ppq=32768,
+    p=>p.ppq=.5,p=>p.tracks=[],p=>p.tracks=Array(65).fill(rollTrack()),p=>delete p.tracks[1],
+    (_,t)=>t.events=null,(_,t)=>delete t.events[0],(_,t)=>t.notes=[],(_,t)=>t.name='<b>name</b>',
+    (_,t)=>t.name='x'.repeat(97),(_,t)=>t.name='\u200e',(_,t)=>t.name='   ',(_,t)=>t.channel=16,
+    (_,t)=>t.program=128,(_,t)=>t.controls=[null],(_,t)=>t.controls=undefined,
+    (_,t)=>t.events=Array(65537),(_,t,e)=>e.start=-1,(_,t,e)=>e.duration=0,
+    (_,t,e)=>e.start=1920,(_,t,e)=>e.duration=1921,(_,t,e)=>e.pitch=128,
+    (_,t,e)=>e.pitch=-1,(_,t,e)=>e.velocity=0,(_,t,e)=>e.velocity=128,(_,t,e)=>e.other=3,
+    (_,t,e,c)=>c.tick=1921,(_,t,e,c)=>c.tick=-1,(_,t,e,c)=>c.controller=130,
+    (_,t,e,c)=>c.value=128,(_,t,e,c)=>c.other=1,(_,t,e,c)=>Object.assign(c,{controller:128,value:16384}),
+  ];
+  for (const mutate of bad) {
+    const p=structuredClone(original),t=p.tracks[0];
+    const control={tick:0,controller:7,value:100};
+    t.controls=[control];
+    mutate(p,t,t.events[0],control);
+    assert.throws(()=>stack.reset(p),TypeError,String(mutate));
+    assert.throws(()=>stack.push(p),TypeError,String(mutate));
+    assert.deepEqual(stack.current,original);
+  }
+  assert.deepEqual(stack.redo(),redo);
+});
+
+test('oversized v3 snapshots fail before a history reset can discard redo',()=>{
+  const p=asRoll(createProject()),stack=history(p);
+  stack.push({...p,title:'Reopen'});
+  stack.undo();
+  p.tracks[0].events=Array(43000).fill(p.tracks[0].events[0]);
+  assert.ok(JSON.stringify(p).length>MAX_PROJECT_BYTES);
+  assert.throws(()=>validateProject(p),RangeError);
+  assert.throws(()=>stack.reset(p),RangeError);
+  assert.equal(stack.redo().title,'Reopen');
 });
 
 test('typing groups never replace the preceding edit when text returns to its original value',()=>{
@@ -165,6 +228,23 @@ function readMidi(bytes) {
   assert.equal(tracks.length,count);
   return tracks;
 }
+
+test('v3 writes absolute key releases, per-note gain, CC, program and bend in tick order',()=>{
+  const project=asRoll(createProject());
+  const track=project.tracks[0];
+  Object.assign(track,{level:50,transpose:5,channel:3,program:12,name:'Test',
+    controls:[{tick:7,controller:10,value:29},{tick:9,controller:128,value:16383},
+      {tick:30,controller:129,value:42}],
+    events:[{start:7,pitch:55,velocity:1,duration:6},{start:7,pitch:127,velocity:98,duration:25},
+      {start:13,pitch:55,velocity:47,duration:2}]});
+  const events=readMidi(encodeMidi(project))[1];
+  assert.deepEqual(events.slice(1),[
+    [0,195,12],[7,179,10,29],[7,147,60,1],[7,147,127,49],[9,227,127,127],
+    [13,131,60,0],[13,147,60,24],[15,131,60,0],[30,195,42],[32,131,127,0],[1920,255,47],
+  ]);
+  track.muted=true;
+  assert.ok(!readMidi(encodeMidi(project))[1].some(([,status])=>status===147));
+});
 
 test('four lanes, one tempo map, rests, adjacent key releases, and silent tracks survive MIDI export',()=>{
   const p=createProject();

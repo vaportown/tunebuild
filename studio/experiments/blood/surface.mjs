@@ -10,6 +10,24 @@ export async function asset(path) {
 export async function attach(bytes,imports,{surface,initial,ready,update}) {
   const {instance,module}=await WebAssembly.instantiate(bytes,imports);
   const e=instance.exports;
+  // A chunk is read synchronously before the next call can grow memory.
+  const capacity=1024,rects=e.blood_alloc(capacity*16,16)>>>0;
+  if (!rects) throw Error('Cannot allocate piano roll.');
+  function layout(events,from,to,geometry,visit) {
+    const {first,span,width,top,rows,row,strip}=geometry;
+    for (let offset=from;offset<to;offset+=capacity) {
+      const n=Math.min(capacity,to-offset),input=new Int32Array(e.memory.buffer,rects,n*4);
+      for (let i=0;i<n;i++) {
+        const note=events[offset+i],j=i*4;
+        input[j]=note.start;input[j+1]=note.duration;input[j+2]=note.pitch;input[j+3]=note.velocity;
+      }
+      if (!e.roll_layout(first,span,width,top,rows,row,strip,rects,n*4))
+        throw Error('The piano roll rejected the visible range.');
+      const output=new Int32Array(e.memory.buffer,rects,n*4);
+      for (let j=0;j<output.length;j+=4) if (output[j+2])
+        visit(offset+j/4,output[j],output[j+1],output[j+2],output[j+3]);
+    }
+  }
   let id,ptr,revision=0,drag=false,opened=false,invalidate=false;
 
   function frame() {
@@ -50,7 +68,7 @@ export async function attach(bytes,imports,{surface,initial,ready,update}) {
     if (!ok) return ok;
     if (!opened) {
       opened=true;
-      ready({load,head});
+      ready({load,head,layout,snap:e.roll_snap,pick:e.roll_pick});
     }
     if (!e.studio_read(id,ptr,words)) throw Error('Cannot read the grid.');
     const a=new Int32Array(e.memory.buffer,ptr,words);
@@ -70,6 +88,7 @@ export async function attach(bytes,imports,{surface,initial,ready,update}) {
   function close_surface(...args) {
     opened=false;
     e.blood_free?.(ptr,words*4,16);
+    e.blood_free?.(rects,capacity*16,16);
     return e.close_surface(...args);
   }
 
