@@ -4,7 +4,7 @@ import {createRenderer,noteCache} from 'vapor-music/audio';
 import {renderAudition} from '../../../src/audition-render.mjs';
 import {validateProject} from '../project/index.mjs';
 import {STEPS} from '../project/arrangement.mjs';
-import {soundingPitch} from '../project/notes.mjs';
+import {auditionSeconds,gateEnd,soundingPitch} from '../project/notes.mjs';
 import {effectivePatch} from '../project/texel.mjs';
 export {encodeWav} from './wav.mjs';
 
@@ -59,15 +59,22 @@ function texelTrack(texel,track,notes) {
   // Texture voices ignore key pitch. Shift the patch's +/-24 st tune knob.
   if (patch.mode==='texture') patch.tune=Math.min(1,Math.max(0,patch.tune+track.transpose/48));
   const engine=texel.createEngine(patch,rate);
+  let held;
   return (start,boundaries)=>{
     const frames=boundaries.at(-1);
     const left=new Float32Array(frames),right=new Float32Array(frames);
     for (let i=0;i<STEPS && boundaries[i]<frames;i++) {
       const id=start+i,key=notes[id];
-      if (key>=0) engine.on(key,1,id);
+      if (key>=0) {
+        engine.on(key,1,id);
+        held={key,id,end:gateEnd(notes,id,track.hold)};
+      }
       const from=boundaries[i],to=Math.min(boundaries[i+1],frames);
       engine.process(left.subarray(from,to),right.subarray(from,to));
-      if (key>=0) engine.off(key,id);
+      if (held?.end===id+1) {
+        engine.off(held.key,held.id);
+        held=undefined;
+      }
     }
     return {left,right};
   };
@@ -106,7 +113,7 @@ export function* renderBlocks(project,{texel=null,soloStep=-1,soloTrack=-1}={}) 
   }
   for (let start=0;start<size;start+=STEPS) {
     const boundaries=Array.from({length:STEPS+1},(_,i)=>frame(start+i)-frame(start));
-    if (audition) boundaries[STEPS]=Math.round(.65*rate);
+    if (audition) boundaries[STEPS]=Math.round(auditionSeconds(tracks[soloTrack],bpm)*rate);
     const frames=boundaries[STEPS],last=start+STEPS===size;
     const left=new Float32Array(frames),right=new Float32Array(frames);
     for (const {gain,read,synth} of sources) {

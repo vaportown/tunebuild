@@ -1,6 +1,6 @@
 import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
-import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch} from './project/texel.mjs';
+import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
 import {barCount,STEPS,visibleBar,writeBar} from './project/arrangement.mjs';
 import {importBase64,readMidi} from './project/midi-import.mjs';
 import {kitPitch} from './project/notes.mjs';
@@ -42,6 +42,7 @@ function refresh() {
   choice.value=track.instrument;
   get('patches').hidden=!synth;
   if (synth) {
+    get('hold').setAttribute('aria-pressed',String(!!track.hold));
     const custom=bank.querySelector('option[value="custom"]');
     if (track.patch) {
       const option=custom??new Option('','custom');
@@ -285,9 +286,7 @@ function importSource() {
         if (typeof value!=='string' || value.length>Math.ceil(1024*1024/3)*4)
           throw Error('Choose a Texel patch up to 1 MiB.');
         const patch=decodePatch(Uint8Array.from(atob(value),c=>c.charCodeAt(0)),options);
-        const next=structuredClone(project);
-        next.tracks[0]=applyPatch(next.tracks[0],patch,options);
-        change(next,{transfer:true});
+        change(patchProject(patch,options),{transfer:true});
         showMidi('Texel patch on track 1. Press Audition to hear it or Play to hear the pattern.');
         ok=true;
       }
@@ -337,11 +336,24 @@ function ready(panel) {
   arrangement=arranger({get,selection,navigate,replace:(next,at)=>change(next,{at})});
   if (texel) {
     choice.add(new Option('Texel','texel'));
-    texel.presets.forEach((p,i)=>bank.add(new Option(p.name,String(i))));
+    // Read the catalog without compiling every factory sound on launch.
+    let group;
+    (texel.catalog??texel.presets).forEach((p,i)=>{
+      if (p.group && group?.label!==p.group) {
+        group=document.createElement('optgroup');
+        group.label=p.group;
+        bank.append(group);
+      }
+      (group??bank).append(new Option(p.name,String(i)));
+    });
   }
   choice.onchange=()=>edit((p,t)=>{
     if (choice.value==='texel') p.tracks[lane]=applyFactory(t,t.preset,options);
-    else {t.instrument=choice.value;delete t.patch;}
+    else {t.instrument=choice.value;delete t.patch;delete t.hold;}
+  });
+  get('hold').onclick=()=>edit((p,t)=>{
+    if (t.hold) delete t.hold;
+    else t.hold=true;
   });
   bank.onchange=()=>edit((p,t)=>{p.tracks[lane]=applyFactory(t,Number(bank.value),options);});
   bindField('title');

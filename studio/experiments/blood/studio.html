@@ -25,7 +25,7 @@ button.primary,button.primary:hover:enabled{background:var(--accent);color:#0a2b
 #title{border:none;background:transparent;font-size:16px;padding:0 8px;width:min(30vw,280px)}
 #identity{gap:9px}#identity hr{margin:0 1px;border:0;border-left:1px solid #434755;height:20px}
 #transport{gap:14px;background:#1d2028;border:1px solid var(--line);border-radius:13px 13px 0 0;padding:17px 21px}
-#loop[aria-pressed=true]{color:var(--accent);background:#223a36}
+#loop[aria-pressed=true],#hold[aria-pressed=true]{color:var(--accent);background:#223a36}
 #clock{font:600 21px ui-monospace,monospace;letter-spacing:.06em;color:#dce0e9;min-width:60px;text-align:center}
 #bpm{font-variant-numeric:tabular-nums;width:74px;padding:0 8px;font-size:15px;font-weight:600}
 label,#storage,footer{color:var(--quiet);font-size:13px}label>select,label>input{color:var(--ink);font-size:14px}
@@ -109,6 +109,7 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 <span id="voice">Track 1</span>
 <select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
 <div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
+<button id="hold" aria-pressed="false" title="Keep each key down until the next note or the end of the arrangement">Hold to next note</button>
 <button id="import">Load patch</button><button id="preset">Save patch</button></div>
 <button id="duplicate" class="faint" title="Repeat the first eight steps on this track in the current bar">Copy first 8</button>
 <button class="faint" id="clear" title="Clear this track in the current bar">Clear 16 steps</button>
@@ -120,7 +121,7 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 <footer><span>Tap a step to add or select a note. Use M to mute a track.</span><span>16 steps per bar · 4/4</span></footer>
 <input hidden id="project-file" type="file" accept=".json,application/json">
 <input hidden id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
-<input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.vstpreset,application/json,application/octet-stream">
+<input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.txl2,.vstpreset,application/json,application/octet-stream">
 </main>
 <!-- studio -->
 </html>

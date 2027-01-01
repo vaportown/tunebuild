@@ -10,6 +10,7 @@ const dir=new URL('./',import.meta.url);
 const vendor=new URL('../../vendor/blood/',dir);
 const root=new URL('../../',dir);
 const pkg=JSON.parse(await readFile(new URL('package.json',root),'utf8'));
+const manifest=JSON.parse(await readFile(new URL('source-manifest.json',root),'utf8'));
 const license=pkg.license==='MIT'?'TuneBuild Studio\n\n'+await readFile(new URL('LICENSE',root),'utf8')+'\n':'';
 const notices=license+await readFile(new URL('NOTICES.txt',vendor),'utf8');
 const credit='<template id="licenses">'+notices.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template>';
@@ -37,7 +38,7 @@ async function buildEditor(texel,name) {
     for (const path of modules) {
       if (path==='studio:texel' || path==='src/audition-render.mjs') continue;
       if (/^experiments\/blood\/(?:(?:project|audio)\/)?[\w-]+\.mjs$/.test(path)) continue;
-      if (texel && path.startsWith(sdk) && /^(?:texel|src\/(?:presets|patch|engine|wasm))\.mjs$/.test(path.slice(sdk.length))) continue;
+      if (texel && path.startsWith(sdk) && path.endsWith('.mjs') && Object.hasOwn(manifest.sha256,path)) continue;
       if (/^node_modules\/vapor-music\/(?:audio\/|track\/|check\.mjs$)/.test(path)) continue;
       throw Error('Unexpected module in the offline editor: '+path);
     }

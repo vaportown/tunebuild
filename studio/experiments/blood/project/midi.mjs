@@ -1,4 +1,4 @@
-import {soundingPitch} from './notes.mjs';
+import {gateEnd,soundingPitch} from './notes.mjs';
 
 const ppq=480, ticks=ppq/4;
 const program={epiano:4,bass:38};
@@ -32,8 +32,9 @@ function lane(track,index) {
     for (let i=0;i<track.notes.length;i++) {
       const key=soundingPitch(track,i);
       if (key===-1) continue;
-      events.push(...delta(i*ticks-at),0x90|channel,key,velocity,ticks,0x80|channel,key,0);
-      at=(i+1)*ticks;
+      const end=gateEnd(track.notes,i,track.hold);
+      events.push(...delta(i*ticks-at),0x90|channel,key,velocity,...delta((end-i)*ticks),0x80|channel,key,0);
+      at=end*ticks;
     }
   }
   return end(events,track.notes.length*ticks-at);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {createProject,history,parseProject,serializeProject} from './index.mjs';
-import {applyFactory,applyPatch,effectivePatch,readPatch} from './texel.mjs';
+import {applyFactory,applyPatch,effectivePatch,patchProject,readPatch} from './texel.mjs';
 
 const lane=()=>({...createProject().tracks[0],level:35,transpose:-7,muted:true});
 
@@ -35,6 +35,19 @@ if (texelModule) {
   const custom=()=>texel.validatePatch({...texel.presets[0],name:'Studio control',
     color:.183,motion:.747,level:.625,tune:.25});
 
+  test('a fresh pattern plays the patch at its nearest key and accommodates a stretched pass',()=>{
+    const p=patchProject({...texel.presets[53],mode:'note',root:29.1,time:1,duration:30},options);
+    assert.equal(p.bars,60);
+    assert.ok(p.tracks.every(t=>t.notes.length===60*16));
+    assert.equal(p.tracks[0].notes[0]+p.tracks[0].transpose,29);
+    assert.equal(p.tracks[0].hold,true);
+    assert.deepEqual(parseProject(serializeProject(p,options),options),p);
+    const hit=patchProject({...texel.presets[0],root:119},options);
+    assert.equal(hit.tracks[0].transpose,12);
+    assert.ok(!hit.tracks[0].hold);
+    assert.equal(hit.version,1);
+  });
+
   test('a Texel web download loads as a patch and rejects malformed data or a project',async()=>{
     const patch=custom();
     assert.deepEqual(await readPatch(new Blob([JSON.stringify(patch)]),options),patch);
@@ -58,6 +71,31 @@ if (texelModule) {
     await assert.rejects(readPatch(new Blob([foreign]),options),/Texel/);
     const link=texel.encodePatch({...patch,name:'https://example.org'});
     await assert.rejects(readPatch(new Blob([link]),options),/patch name/);
+  });
+
+  test('a four-track project keeps all detailed layers, MIDI holds, and fractional controls',async()=>{
+    const p=createProject(options);
+    const sounds=[43,53,45,48].map(i=>texel.presets[i]);
+    for (const [i,patch] of sounds.entries()) {
+      const txl=texel.encodePatch(patch);
+      assert.equal(String.fromCharCode(...txl.slice(0,4)),'TXL2');
+      const read=await readPatch(new Blob([txl]),options);
+      const track=applyPatch(p.tracks[i],read,options);
+      p.tracks[i]={...track,hold:true};
+      await assert.rejects(readPatch(new Blob([txl.slice(0,-1)]),options));
+    }
+    const json=serializeProject(p,options);
+    assert.ok(json.length>512*1024);
+    const stack=history(parseProject(json,options),options);
+    const edit=stack.current;
+    delete edit.tracks[0].hold;
+    stack.push(edit);
+    const original=stack.undo();
+    for (const [i,track] of original.tracks.entries()) {
+      assert.equal(track.hold,true);
+      assert.deepEqual(texel.vstPreset(effectivePatch(track,options)),texel.vstPreset(sounds[i]));
+    }
+    assert.ok(!stack.redo().tracks[0].hold);
   });
 
   test('an untouched TXL1 keeps fractional controls in the exported VST3 component',async()=>{
@@ -111,7 +149,7 @@ if (texelModule) {
       assert.equal(Object.hasOwn(selected,'patch'),false);
       assert.deepEqual(effectivePatch(selected,options),texel.validatePatch(patch));
     }
-    for (const index of [null,'2',-1,6,2.1]) assert.throws(()=>applyFactory(original,index,options));
+    for (const index of [null,'2',-1,60,2.1]) assert.throws(()=>applyFactory(original,index,options));
     assert.throws(()=>effectivePatch({...original,color:101},options));
     assert.throws(()=>applyPatch(original,{...custom(),model:null},options));
     assert.deepEqual(original,before);

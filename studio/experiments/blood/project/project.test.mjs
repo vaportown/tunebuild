@@ -42,7 +42,8 @@ test('unsupported, partial, and out-of-range documents fail before replacing the
     (_,t)=>t.notes[0]=null,(_,t)=>t.notes[0]=NaN,(_,t)=>delete t.notes[2],
     (_,t)=>t.notes.length=15,(_,t)=>t.notes=Array(17).fill(-1),(_,t)=>t.muted=0,
     (_,t)=>t.level=-1,(_,t)=>t.level=101,(_,t)=>t.transpose=-13,(_,t)=>t.transpose=13,
-    (_,t)=>t.color=0.5,(_,t)=>t.motion=Infinity,(_,t)=>t.preset=6,(_,t)=>t.preset='1',
+    (_,t)=>t.color=0.5,(_,t)=>t.motion=Infinity,(_,t)=>t.preset=60,(_,t)=>t.preset='1',
+    (_,t)=>t.hold=true,
     (_,t)=>t.patch={},(_,t)=>t.samples=[0,1],(_,t)=>t.providerKey='unknown',
   ];
   const a=createProject(),b=createProject();
@@ -196,8 +197,25 @@ test('four lanes, one tempo map, rests, adjacent key releases, and silent tracks
   assert.equal(soundingPitch(keys,14),96);
 });
 
+test('Texel holds in exported MIDI include rests and release before a new key',()=>{
+  const p=createProject();
+  const lane=p.tracks[0];
+  Object.assign(lane,{instrument:'texel',hold:true,preset:59,level:100});
+  lane.notes[9]=65;
+  lane.notes[10]=65;
+  const events=readMidi(encodeMidi(p))[1].filter(([,status])=>[128,144].includes(status));
+  assert.deepEqual(events,[
+    [0,144,60,127],[1080,128,60,0],[1080,144,65,127],[1200,128,65,0],
+    [1200,144,65,127],[1920,128,65,0],
+  ]);
+  for (const bad of [1,'yes',null]) {
+    lane.hold=bad;
+    assert.throws(()=>encodeMidi(p));
+  }
+});
+
 const texelModule='tunebuild/texel';
-if (texelModule) test('real TXL1 patches survive edits and file round trips',async()=>{
+if (texelModule) test('compact and detailed patches survive edits and file round trips',async()=>{
   const texel=await import(texelModule==='tunebuild/texel'?texelModule:pathToFileURL(texelModule));
   const options={texel},p=createProject(options);
   assert.equal(p.tracks[3].instrument,'texel');
