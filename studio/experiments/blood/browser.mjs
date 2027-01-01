@@ -339,6 +339,25 @@ async function studio(page,url,width) {
     return n;
   }
 
+  // Clear just the first note of a chord. The panel must expose the next
+  // attack before another control writes its current grid back to the host.
+  const chord=await page.evaluate(()=>{
+    const p=tuneStudio.snapshot();
+    const tracks=p.tracks.map(({notes,...track})=>({...track,events:[]}));
+    tracks[0].events=[60,64,67].map(pitch=>({pitch,start:0,duration:120,velocity:90}));
+    const chord={...p,version:3,ppq:480,bars:1,tracks};
+    tuneStudio.load(chord);
+    return chord;
+  });
+  await click('Clear');
+  assert.deepEqual((await snapshot()).tracks[0].events,chord.tracks[0].events.slice(1));
+  await click('Mute track 2');
+  assert.deepEqual((await snapshot()).tracks[0].events,chord.tracks[0].events.slice(1));
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
+  const legacy=await download(page,'#wav');
+  await page.click('#roll-mode');
+  assert.deepEqual(await download(page,'#wav'),legacy);
+  await page.click('#pattern-mode');
   await page.fill('#title','Test');
   await page.locator('#title').pressSequentially(' project');
   assert.equal((await snapshot()).title,'Test project');

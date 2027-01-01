@@ -140,7 +140,8 @@ export function importMidi(bytes,options={}) {
         pending.start(key,event);
       } else if (op===11 || op===12 || op===14) {
         const lane=part(ch);
-        if (op===12 && time===0 && lane.program===undefined) lane.program=a;
+        // Keep bank-select CCs before their program change.
+        if (op===12 && time===0 && lane.program===undefined && !lane.controls?.length) lane.program=a;
         else {
           countEvent();
           const controller=op===11?a:op===12?PROGRAM:BEND;
@@ -156,7 +157,8 @@ export function importMidi(bytes,options={}) {
     const known=match && Number(match[1])===i?instruments[match[2]]:undefined;
     for (const lane of channels.values()) {
       if (name) lane.name=name;
-      const bass=lane.program>=32 && lane.program<40;
+      const initial=lane.program??lane.controls?.find(c=>c.tick===0&&c.controller===PROGRAM)?.value;
+      const bass=initial>=32 && initial<40;
       lane.instrument=known??(lane.channel===9?'kit':bass?'bass':'epiano');
       if (lane.instrument==='texel' && !options.texel) lane.instrument='epiano';
       for (const event of lane.events) {

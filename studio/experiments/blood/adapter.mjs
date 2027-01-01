@@ -2,7 +2,7 @@ import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
 import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
-import {pattern,writePattern,editPattern} from './pattern.mjs';
+import {pattern,writePattern,editPattern,stepSelection,stepGate} from './pattern.mjs';
 import {pianoRoll} from './piano.mjs';
 import {color} from './piano-draw.mjs';
 import {importBase64,readMidi} from './project/midi-import.mjs';
@@ -25,12 +25,16 @@ const selected=()=>project.tracks[lane];
 function loadPanel() {
   if (!roll?.shown()) ui.load(pattern(project,bar,lane),lane%4,step);
 }
-function playback() {
-  if (roll.shown()) return {...selection(),...roll.state()};
-  if (project.version!==3) return selection();
-  const i=selection().step,cursor=Math.floor(i*project.ppq/4);
-  const eventIndex=selected().events.findIndex(e=>Math.floor(4*e.start/project.ppq)===i);
-  return {...selection(),cursor,eventIndex};
+function playback(kind) {
+  if (!roll.shown()) return project.version===3?
+    {...selection(),...stepSelection(project,bar,lane,step)}:selection();
+  const state=roll.state();
+  if (project.version===3) return {...selection(),...state};
+  // Opening a grid in another view must not change its mix or export.
+  // Only a seek or a bounded loop needs the roll's tick-based scheduler.
+  if (kind==='play'&&(state.cursor||state.loopEnd)) return {...selection(),...state};
+  const event=state.project.tracks[lane].events[state.eventIndex];
+  return {...selection(),step:event?event.start*4/state.project.ppq:0};
 }
 const dirty=()=>encode()!==saved;
 
@@ -76,8 +80,8 @@ function refresh(flags) {
   get('undo').disabled=!revisions.canUndo;
   get('redo').disabled=!revisions.canRedo;
   get('play').disabled=false;
-  get('audition').disabled=track.muted || !track.level ||
-    (project.version===3?track.events.every(e=>Math.floor(e.start*4/project.ppq)!==selection().step):track.notes[selection().step]<0);
+  if (!roll.shown()) get('audition').disabled=track.muted || !track.level ||
+    (project.version===3?stepSelection(project,bar,lane,step).eventIndex<0:track.notes[selection().step]<0);
   const changed=dirty();
   get('copy-notice').hidden=!changed || download!==project;
   get('storage').textContent=changed?'Unsaved edits':'Local project';
@@ -123,7 +127,9 @@ function change(next,{grid=false,open=false,field,group,at=bar,trackIndex=lane,i
     lane=Math.min(trackIndex,project.tracks.length-1);
     native?.studio?.postMessage('changed');
   }
-  if (!grid && !field) loadPanel();
+  // A chord can expose another attack when its first note is cleared.
+  // Refresh the projected cells before the next Blood control writes.
+  if ((!grid||project.version===3) && !field) loadPanel();
   refresh({reset:open||transfer});
   if (imported) roll.switchMode('roll');
   if (!open && !transfer && field!=='title') document.dispatchEvent(new Event('studio:edited'));
@@ -336,12 +342,16 @@ function noteOn(note,velocity,channel) {
     const at=selection().step,ppq=project.ppq;
     const pitch=note-selected().transpose;
     if (pitch<0||pitch>127) return false;
-    const next=structuredClone(project),start=Math.floor(at*ppq/4);
-    next.tracks[lane].events.push({pitch,velocity,start,duration:Math.max(1,Math.round(ppq/4))});
-    const cursor=Math.min(at+1,project.bars*STEPS-1);
-    step=cursor%STEPS;
-    change(next,{at:Math.floor(cursor/STEPS)});
-    return true;
+    const prior=step;
+    try {
+      const next=structuredClone(project);
+      const gate=stepGate(at,ppq);
+      next.tracks[lane].events.push({pitch,velocity,...gate});
+      const cursor=Math.min(Math.floor((gate.start+gate.duration)*4/ppq),project.bars*STEPS-1);
+      step=cursor%STEPS;
+      change(next,{at:Math.floor(cursor/STEPS)});
+      return true;
+    } catch (error) {step=prior;report(error);return false;}
   }
   const track=selected(),kit=track.instrument==='kit';
   const key=kit?kitPitch(note):note;

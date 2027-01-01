@@ -284,3 +284,32 @@ test('a dense 64-track bar stays finite and limited at maximum MIDI resolution',
   assert.ok(reader.next().done);
   assert.throws(()=>rollSpan(p,{startTick:start+2,endTick:start+3}),/longer/);
 });
+
+test('turning off a repeating range continues from the audible tick on the second pass',async t=>{
+  const p={...project('epiano',[],5),bpm:120,ppq:480};
+  const selection={project:p,cursor:480,loopStart:480,loopEnd:960};
+  const {player,nodes,messages,elements,errors,advance,ticks}=playerFixture(t,selection);
+  await player.play();
+  advance(nodes[0].when+frameAt(p,720)/rate);
+  assert.equal(Math.round(ticks.at(-1)),720);
+  const before=messages.length;
+  await elements.loop.onclick();
+  assert.deepEqual(errors,[]);
+  assert.equal(messages[before].startTick,720);
+  assert.equal(Math.round(ticks.at(-1)),720);
+});
+
+test('seeking into a long Texel hit or held voice preserves its original attack and phase',{skip:!moduleName},async()=>{
+  const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+  for (const mode of ['hit','note']) {
+    const patch=texel.validatePatch({...texel.presets[0],mode,duration:8,time:1});
+    const p={...project('texel',[note(0,mode==='hit'?120:5400,Math.round(patch.root),110)],3),ppq:480,bpm:120};
+    p.tracks[0].patch=patch;
+    const full=[...renderBlocks(p,{texel})][2],seek=renderBlocks(p,{texel,startTick:3840}).next().value;
+    assert.ok(playing(full.left));
+    for (const key of ['left','right']) {
+      const mismatch=full[key].findIndex((x,i)=>x!==seek[key][i]);
+      assert.equal(mismatch,-1,mode+' '+key+' at '+mismatch);
+    }
+  }
+});

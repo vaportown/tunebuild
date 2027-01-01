@@ -76,7 +76,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     play.classList.remove('playing');
     play.textContent='▶ Play';
     highlight(-1);
-    if (prior?.project.version===3 && prior.kind!=='wav') playhead?.(-1);
+    if (prior && prior.kind!=='wav') playhead?.(-1);
     wave.draw();
     status();
   }
@@ -92,6 +92,12 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     const offset=span.edges[block];
     if (left.length!==span.edges[block+1]-offset) throw Error('The instrument returned a different bar length.');
     const buffer=audio.createBuffer(2,left.length,rate);
+    // The renderer fades the end of a range. Match it on a repeated
+    // partial span so a held voice doesn't jump from zero at each wrap.
+    if (run.looping && block===0 && span===run.repeat && span.from>0) {
+      const fade=Math.min(Math.round(.003*rate),left.length>>3);
+      for (let j=0;j<fade;j++) {left[j]*=j/fade;right[j]*=j/fade;}
+    }
     buffer.copyToChannel(left,0);
     buffer.copyToChannel(right,1);
     const node=audio.createBufferSource();
@@ -105,11 +111,17 @@ export function transport({get,selection,head,playhead,status,report,save,filena
       if (!run.nodes.size && run.next>=run.limit) stop();
       else pump(run);
     };
-    run.nodes.set(i,node);
     wave.add(mix,span.from+offset,run.length);
     const when=run.start+(base+offset)/rate;
-    if (when<audio.currentTime) throw Error('Playback fell behind. Export WAV to hear the complete song.');
-    node.start(when);
+    try {
+      if (when<audio.currentTime) throw Error('Playback fell behind. Export WAV to hear the complete song.');
+      node.start(when);
+      run.nodes.set(i,node);
+    } catch (error) {
+      node.onended=null;
+      node.disconnect();
+      throw error;
+    }
   }
 
   function read(run,index) {
@@ -136,7 +148,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     const elapsed=Math.max(0,Math.floor((audio.currentTime-run.start)*rate));
     if (run.project.version===3) {
       if (run.kind==='audition') return run.first.from;
-      if (loop.ariaPressed!=='true' && elapsed>=run.first.total) return run.length-1;
+      if (!run.looping && elapsed>=run.first.total) return run.length-1;
     }
     return positionAt(run,elapsed);
   }
@@ -147,8 +159,8 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     if (pos>=frame(step+1,run.project.bpm)) step++;
     const roll=run.project.version===3;
     highlight(!roll && run.kind==='audition'?run.step:step);
-    if (roll) {
-      const ticksPerFrame=run.project.ppq*run.project.bpm/(60*rate);
+    if (roll||run.kind==='play') {
+      const ticksPerFrame=(run.project.ppq??480)*run.project.bpm/(60*rate);
       const tick=pos*ticksPerFrame,nearest=Math.round(tick);
       // Rounding a tick to a frame and back must not move the editor into
       // the preceding measure at a seek point or loop boundary.
@@ -159,7 +171,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
   }
 
   async function render(kind,overrides) {
-    const selected={...selection(),...overrides};
+    const selected={...selection(kind),...overrides};
     stop();
     const {project,step}=selected;
     const audition=kind==='audition',looping=kind==='play' && loop.ariaPressed==='true';
@@ -168,7 +180,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
       const {first,repeat,length}=playback(selected,kind,looping);
       const {count,total}=first;
       const limit=!looping?count:repeat.count>1?Infinity:count+(repeat===first?0:1);
-      run=active={kind,project,step,first,repeat,length,controller:new AbortController(),
+      run=active={kind,project,step,first,repeat,length,looping,controller:new AbortController(),
         label:'Rendering…',nodes:new Map(),next:0,limit};
       report();
       play.classList.add('playing');

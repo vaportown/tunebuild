@@ -163,10 +163,13 @@ function texelVoice(track,notes,changes,texel,from) {
   const patch=effectivePatch(track,{texel});
   if (patch.mode==='texture') patch.tune=Math.min(1,Math.max(0,patch.tune+track.transpose/48));
   const timeline=[];
-  const warm=Math.max(0,from-2*rate);
+  // Texel can stretch a hit by 4x and release a key for up to 15.36 s.
+  // Key-up alone doesn't stop a hit. Preserve each reachable attack time.
+  const tail=Math.ceil(rate*(2+.24*2**(12*(patch.release??.5)-6)));
+  const hit=patch.mode==='hit'?Math.ceil(rate*4*patch.duration):0;
   for (const note of notes) {
-    if (note.end<=warm) continue;
-    timeline.push({at:Math.max(warm,note.at),order:2,note},{at:note.end,order:0,note});
+    if (Math.max(note.end,note.at+hit)+tail<=from) continue;
+    timeline.push({at:note.at,order:2,note},{at:note.end,order:0,note});
   }
   const firstAttack=timeline[0]?.at??Infinity;
   for (const change of changes) {
@@ -195,9 +198,16 @@ function texelVoice(track,notes,changes,texel,from) {
     if (!engine) {
       if (next===timeline.length || firstAttack>=end) return false;
       engine=texel.createEngine(patch,rate);
-      // Recover held voices and nearby release tails when starting mid-song.
-      const before=firstAttack;
-      if (before<start) process(before,start,new Float32Array(start-before),new Float32Array(start-before));
+      // Advance the original envelopes and oscillator phase in fixed-size
+      // chunks. A sustained voice can start hundreds of bars before a seek.
+      if (firstAttack<start) {
+        const size=Math.min(16384,start-firstAttack);
+        const L=new Float32Array(size),R=new Float32Array(size);
+        for (let at=firstAttack;at<start;at+=size) {
+          const to=Math.min(start,at+size);
+          process(at,to,L.subarray(0,to-at),R.subarray(0,to-at));
+        }
+      }
     }
     process(start,end,left,right);
     if (next===timeline.length && engine.active?.()===false) engine=undefined;

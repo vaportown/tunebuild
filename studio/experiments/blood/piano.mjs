@@ -44,14 +44,14 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
       first=clamp(note.start-Math.floor(span/4),0,end()-span);
   }
 
-  function properties(project=p) {
+  function properties(project=p,preserve=false) {
     const t=project.tracks[lane],n=t.events[current()];
     const count=selected.size;
     get('note-name').textContent=count>1?count+' notes':n?noteName(n.pitch):'Note';
     get('ticks').textContent=p.ppq+' ticks / beat';
     for (const key of ['pitch','start','duration','velocity']) {
       const input=get('roll-'+key);
-      input.value=n?.[key]??'';
+      if (!preserve||document.activeElement!==input) input.value=n?.[key]??'';
       input.disabled=!n;
     }
     get('roll-start').max=end()-1;
@@ -59,9 +59,12 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     get('delete-note').disabled=get('duplicate-note').disabled=!n;
     get('audition').disabled=!n||t.muted||!t.level;
     get('properties').style.setProperty('--lane',color(lane));
-    for (const key of ['level','transpose','color','motion']) get('roll-'+key).value=t[key];
+    for (const key of ['level','transpose','color','motion']) {
+      const input=get('roll-'+key);
+      if (!preserve||document.activeElement!==input) input.value=t[key];
+    }
     get('tone-value').hidden=get('motion-value').hidden=t.instrument!=='texel';
-    get('track-name').value=t.name??'';
+    if (!preserve||document.activeElement!==get('track-name')) get('track-name').value=t.name??'';
     get('track-name').placeholder=timbre[t.instrument];
     get('add-track').disabled=p.tracks.length>=MAX_TRACKS;
     get('remove-track').disabled=p.tracks.length===1;
@@ -153,7 +156,8 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
       cursor=clamp(cursor,0,end()-1);
       if ([...selected].some(i=>!track().events[i])) selected.clear();
     }
-    if (changed||oldLane!==lane||oldBar!==bar||reset||restore) refresh();
+    if (following&&shown()&&!changed&&oldLane===lane) {properties(p,true);paint();}
+    else if (changed||oldLane!==lane||oldBar!==bar||reset||restore) refresh();
     else if (shown()) properties();
   }
   function switchMode(next) {

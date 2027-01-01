@@ -28,6 +28,22 @@ export function pattern(project,bar,lane) {
   return {page,tracks};
 }
 
+// A cell contains the integer ticks in [step*ppq/4, (step+1)*ppq/4).
+// Very low resolutions can leave a cell with no representable tick.
+const firstTick=(index,ppq)=>Math.ceil(index*ppq/4);
+export function stepGate(index,ppq) {
+  const start=firstTick(index,ppq),duration=firstTick(index+1,ppq)-start;
+  if (!duration) throw RangeError('This step has no MIDI tick. Select a different step or draw in Piano roll.');
+  return {start,duration};
+}
+
+export function stepSelection(project,bar,lane,step) {
+  const {ppq}=project;
+  const cursor=Math.min(project.bars*ppq*4-1,firstTick(bar*16+step,ppq));
+  const eventIndex=row(project.tracks[lane],bar,ppq).indices[step]??-1;
+  return {cursor,eventIndex};
+}
+
 export function writePattern(project,bar,lane,changes,active) {
   if (project.version!==3) return writeBar(project,bar,changes);
   const {page,tracks}=pattern(project,bar,lane);
@@ -43,8 +59,7 @@ export function writePattern(project,bar,lane,changes,active) {
       if (pitch===-1) events[id]=null;
       else if (id!==undefined) events[id]={...events[id],pitch:midiFor(t,pitch)};
       else {
-        const start=bar*ppq*4+Math.floor(j*ppq/4);
-        events.push({start,pitch:midiFor(t,pitch),duration:Math.max(1,Math.round(ppq/4)),velocity:100});
+        events.push({...stepGate(bar*16+j,ppq),pitch:midiFor(t,pitch),velocity:100});
       }
     });
     out[page+i]={...t,...controls,events:events.filter(Boolean)};

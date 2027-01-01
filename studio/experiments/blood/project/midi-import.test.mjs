@@ -187,3 +187,10 @@ test('every truncation, malformed status, long delta, bad meter, and interrupted
   abort.abort();
   await assert.rejects(read,{name:'AbortError'});
 });
+
+test('bank select and tick-zero program changes retain their order on export',()=>{
+  const bank=[0,176,0,12,0,176,32,3,0,192,38];
+  const {project}=importMidi(format0([...bank,0,144,60,64,10,128,60,0]));
+  assert.equal(project.tracks[0].instrument,'bass');
+  assert.ok(Buffer.from(encodeMidi(project)).includes(Buffer.from(bank)));
+});
