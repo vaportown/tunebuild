@@ -1,0 +1,233 @@
+namespace panel
+
+// The document stores four independent monophonic lanes. The host keeps
+// opaque instrument patches, title, tempo, file access and undo history.
+@derive(Copy)
+struct Track {
+    sound: i32 = 0
+    notes: [i32; 16] = [-1; 16]
+    muted: bool = false
+    level: i32 = 80
+    transpose: i32 = 0
+    color: i32 = 50
+    motion: i32 = 50
+}
+
+@derive(Copy)
+struct State {
+    tracks: [Track; 4] = [Track {}; 4]
+    lane: u64 = 0
+    step: u64 = 0
+    head: i32 = -1
+    revision: u32 = 0
+}
+
+fn initial() -> State {
+    let s = State {}
+    s.tracks[0u64].notes[0u64] = 60
+    s.tracks[1u64].sound = 1
+    s.tracks[2u64].sound = 2
+    s.tracks[3u64].sound = 3
+    s
+}
+
+@derive(Copy, Eq)
+enum Msg {
+    Track(u64)
+    Mute(u64)
+    Cell(u64, u64)
+    Shift(i32)
+    Clear
+    Half
+    Control(u64, f32)
+}
+
+fn instrument(n: i32) -> str {
+    match n {
+        1 => "Sub bass"
+        2 => "Drums"
+        3 => "Texel"
+        _ => "Keys"
+    }
+}
+
+fn voice(p: i32, sound: i32) -> str {
+    if p < 0 { return "" }
+    let ix = (p % 12).to_u64()
+    if sound == 2 {
+        let kit = ["Kick","Rim","Sn","Clap","Ta","LT","CH","MT","PH","Cr","OH","Ride"]
+        return kit[ix].clone()
+    }
+    let names = ["C","D♭","D","E♭","E","F","G♭","G","A♭","A","B♭","B"]
+    "${names[ix]}${p / 12 - 1}"
+}
+
+fn default_key(sound: i32) -> i32 {
+    if sound == 1 { 36 } else { 60 }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Track(lane) => { s.lane = lane }
+        .Mute(lane) => { s.tracks[lane].muted = !s.tracks[lane].muted }
+        .Cell(lane, step) => {
+            s.lane = lane
+            s.step = step
+            if s.tracks[lane].notes[step] < 0 {
+                s.tracks[lane].notes[step] = default_key(s.tracks[lane].sound)
+            }
+        }
+        .Shift(delta) => {
+            let p = s.tracks[s.lane].notes[s.step]
+            let next = (if p < 0 { default_key(s.tracks[s.lane].sound) } else { p }) + delta
+            if next >= 36 && next <= 84 { s.tracks[s.lane].notes[s.step] = next }
+        }
+        .Clear => { s.tracks[s.lane].notes[s.step] = -1 }
+        .Half => { s.step = (s.step + 8u64) % 16u64 }
+        .Control(knob, x) => {
+            if std.f32.is_finite(x) && x >= 0.0 && x <= 1.0 {
+                let value = std.f32.round(x * 100.0).to_i32()
+                match knob {
+                    0 => s.tracks[s.lane].level = value
+                    1 => s.tracks[s.lane].transpose = std.f32.round(x * 24.0).to_i32() - 12
+                    2 => s.tracks[s.lane].color = value
+                    _ => s.tracks[s.lane].motion = value
+                }
+            }
+        }
+    }
+    s.revision += 1u32
+    move cmds
+}
+
+fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
+
+fn accent(lane: u64) -> ui.Color {
+    match lane {
+        1 => rgb(186, 166, 255)
+        2 => rgb(251, 177, 102)
+        3 => rgb(253, 129, 159)
+        _ => rgb(92, 219, 184)
+    }
+}
+
+fn center(size: f32) -> ui.Font {
+    ui.Font { size_pt: size, face: ui.FACE_SEMIBOLD, explicit_face: true, align: .Center }
+}
+
+fn cell_style(mut v: ui.View<Msg>, lane: u64, filled: bool, selected: bool, beat: bool, playing: bool, muted: bool, narrow: bool) -> ui.StyleId {
+    let dark = rgb(17, 20, 27)
+    let shade = if beat { rgb(46, 50, 61) } else { rgb(34, 37, 46) }
+    let fill = if playing && !filled { rgb(87, 79, 61) }
+        else if selected && !filled { rgb(64, 70, 86) }
+        else if muted && filled { rgb(77, 79, 91) }
+        else if filled && playing { rgb(255, 229, 159) }
+        else if filled && selected { rgb(239, 242, 246) }
+        else if filled { accent(lane) } else { shade }
+    let ink = if filled && !muted { dark } else { rgb(200, 205, 216) }
+    let edge = if playing { rgb(255, 245, 175) } else { rgb(250, 251, 255) }
+    v.style(ui.Style { bg: .Some(fill), color: .Some(ink), radius: 6.0,
+        font: center(if narrow { 10.0 } else { 12.0 }), pad: ui.Insets.xy(0.0, 13.0),
+        border_w: if selected || playing { 2.0 } else { 0.0 },
+        border: .Some(edge), hover_border: .Some(accent(lane)) })
+}
+
+fn lane_view(mut v: ui.View<Msg>, s: State, lane: u64, narrow: bool, start: u64, count: u64) {
+    let t = s.tracks[lane]
+    let selected = s.lane == lane
+    let ink = accent(lane)
+    let lane_color = if selected { ink } else { rgb(32, 36, 44) }
+    let text = if selected { rgb(16, 20, 25) } else { ink }
+    let name = v.style(ui.Style { radius: 6.0, color: .Some(text), bg: .Some(lane_color),
+        font: center(if narrow { 11.0 } else { 13.0 }), pad: ui.Insets.xy(0.0, 13.0) })
+    let mute = v.style(ui.Style { radius: 5.0, color: .Some(if t.muted { rgb(16, 20, 25) } else { rgb(165, 171, 184) }),
+        bg: .Some(if t.muted { rgb(225, 227, 232) } else { rgb(34, 37, 46) }), pad: ui.Insets.xy(0.0, 13.0), font: center(11.0) })
+    let gap = if narrow { 3.0 } else { 5.0 }
+    v.row("lane$lane", ui.Box { h: .Fixed(42.0), gap }) { mut v =>
+        v.button_box("select", instrument(t.sound), .Fixed(if narrow { 54.0 } else { 86.0 }), .Fill, name, .Track(lane))
+        v.describe_label("Select track ${lane+1u64} ${instrument(t.sound)}")
+        v.button_box("mute", "M", .Fixed(if narrow { 22.0 } else { 30.0 }), .Fill, mute, .Mute(lane))
+        v.describe_label("Mute track ${lane+1u64}")
+        for i in 0u64..count {
+            let at = start + i
+            let p = t.notes[at]
+            let style = cell_style(mut v, lane, p >= 0, selected && at == s.step,
+                at % 4u64 == 0u64, s.head == at.to_i32(), t.muted, narrow)
+            v.button_box("slot$at", voice(p, t.sound), .Fill, .Fill, style, .Cell(lane, at))
+            v.describe_label("Track ${lane+1u64} step ${at+1u64}")
+        }
+    }
+}
+
+fn control(mut v: ui.View<Msg>, key: str, name: str, number: i32, index: u64, width: f32) {
+    let pitch = index == 1u64
+    let x = if pitch { (number.to_f32()+12.0)/24.0 } else { number.to_f32()/100.0 }
+    let caption = if pitch { "$number st" } else { "$number%" }
+    let value = v.style(ui.Style { color: .Some(rgb(180, 187, 202)), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+    v.col(key, ui.Box { w: .Fixed(width), gap: 3.0 }) { mut v =>
+        v.row("label", ui.Box { gap: 8.0 }) { mut v =>
+            v.label(name)
+            v.text_box("value", caption, .Fixed(64.0), .Hug, value)
+        }
+        ui.kit.slider(mut v, "slider", name, x,
+            ui.kit.SliderSpec { width, step: if pitch { 1.0 / 24.0 } else { 0.01 } },
+            .Dark, |n| { .Control(index, n) })
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let w = v.width()
+    let compact = w < 730.0
+    let count = if compact { 8u64 } else { 16u64 }
+    let start = if compact && s.step >= 8u64 { 8u64 } else { 0u64 }
+    let gap = if compact { 3.0 } else { 5.0 }
+    let t = s.tracks[s.lane]
+    let selected = t.notes[s.step]
+    let shade = rgb(23, 26, 33)
+    let bg = v.style(ui.Style { bg: .Some(shade) })
+    let header = v.style(ui.Style { font: center(11.0), pad: ui.Insets.xy(0.0, 5.0), color: .Some(rgb(162, 169, 189)) })
+    let marker = v.style(ui.Style { font: center(12.0), pad: ui.Insets.xy(0.0, 4.0), color: .Some(accent(s.lane)) })
+    let head = v.style(ui.Style { font: center(13.0), pad: ui.Insets.xy(0.0, 3.0), color: .Some(rgb(255, 229, 159)) })
+    let button = v.style(ui.Style { bg: .Some(rgb(44, 48, 60)), hover_bg: .Some(rgb(68, 72, 84)),
+        radius: 6.0, font: center(13.0), pad: ui.Insets.xy(0.0, 10.0) })
+    let selected_text = v.style(ui.Style { color: .Some(accent(s.lane)), font: ui.Font.sized(15.0, ui.FACE_BOLD) })
+    let width = std.f32.max(80.0, (w - 20.0) / 2.0)
+    let note = if selected < 0 { "Rest" } else { voice(selected, t.sound) }
+    v.col("root", ui.Box { h: .Fill, gap: 8.0, style: bg }) { mut v =>
+        v.row("ruler", ui.Box { h: .Fixed(26.0), gap }) { mut v =>
+            if compact {
+                let page = v.style(ui.Style { bg: .Some(rgb(44, 48, 60)), radius: 5.0, font: center(12.0), pad: ui.Insets.xy(0.0, 5.0) })
+                v.button_box("page", if start == 0 { "9–16 ›" } else { "‹ 1–8" }, .Fixed(79.0), .Fill, page, .Half)
+            } else {
+                v.text_box("track", "Track", .Fixed(121.0), .Fill, header)
+            }
+            for i in 0u64..count {
+                let n = i + start + 1u64
+                let active = if (i + start).to_i32() == s.head { head } else if i + start == s.step { marker } else { header }
+                v.text_box("tick$i", "$n", .Fill, .Fill, active)
+            }
+        }
+        for i in 0u64..4u64 { lane_view(mut v, s, i, compact, start, count) }
+        v.spacer("line", .Fill, .Fixed(3.0))
+        v.row("edit", ui.Box { gap: 6.0, h: .Fixed(37.0), align: .Center }) { mut v =>
+            let label = if compact { "$note" } else { "Step ${s.step+1u64}     $note" }
+            v.text_box("pitch", label, .Fixed(if compact { 41.0 } else { 121.0 }), .Hug, selected_text)
+            v.button_box("oct-down", "−12", .Fill, .Fill, button, .Shift(-12))
+            v.button_box("down", "−1", .Fill, .Fill, button, .Shift(-1))
+            v.button_box("up", "+1", .Fill, .Fill, button, .Shift(1))
+            v.button_box("oct-up", "+12", .Fill, .Fill, button, .Shift(12))
+            v.button_box("clear", "Clear", .Fill, .Fill, button, .Clear)
+        }
+        v.spacer("gap", .Fill, .Fixed(2.0))
+        v.row("mix", ui.Box { gap: 20.0 }) { mut v =>
+            control(mut v, "level", "Level", t.level, 0u64, width)
+            control(mut v, "tune", "Pitch", t.transpose, 1u64, width)
+        }
+        if t.sound == 3 {
+            v.row("timbre", ui.Box { gap: 20.0 }) { mut v =>
+                control(mut v, "color", "Color", t.color, 2u64, width)
+                control(mut v, "motion", "Motion", t.motion, 3u64, width)
+            }
+        }
+    }
+}

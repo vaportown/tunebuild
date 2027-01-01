@@ -1,0 +1,23 @@
+{
+  "name": "tunebuild-studio",
+  "version": "0.0.0",
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.65.1",
+    "vapor-music": "https://github.com/vaportown/vapor-music/releases/download/v2.17.0/vapor-music-2.17.0.tgz",
+    "tunebuild": "file:vendor/tunebuild-e90fb7cfb31dc5fa81932daf2a46a8ca2da661b2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node experiments/blood/demo.mjs",
+    "rebuild:blood": "node experiments/blood/rebuild.mjs",
+    "test": "node --test experiments/blood/project/*.test.mjs experiments/blood/audio/*.test.mjs",
+    "test:browser": "node experiments/blood/browser.mjs experiments/blood/build/Studio.html experiments/blood/build/Core.html",
+    "verify": "node verify.mjs"
+  }
+}

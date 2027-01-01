@@ -118,6 +118,18 @@ const samples = renderLine((await planEnglish('Over here.')).line)
 writeFileSync('line.wav', encodeWav(samples, samples, 24000))
 ```
 
+## Build the offline editor
+
+[TuneBuild Studio](https://github.com/vaportown/tunebuild/tree/main/studio) is a four-track editor with MIDI import, Texel patches, and WAV export. From a checkout of this repository, run
+
+```sh
+cd studio
+npm ci --ignore-scripts
+npm run build
+```
+
+Open `experiments/blood/build/Studio.html` locally. The Mac and iOS Simulator apps embed the same file. Studio has its own dependencies and stays outside the SDK npm package.
+
 ## Work on this repository
 
 ```sh

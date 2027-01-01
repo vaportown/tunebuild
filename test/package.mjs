@@ -17,6 +17,7 @@ try {
   cpSync('test/types', join(dir, 'types'), {recursive: true});
 
   const root = join(dir, 'node_modules/tunebuild');
+  assert.ok(!pack.files.some(({path})=>path.startsWith('studio/')), 'Studio ships separately from the SDK');
   const manifest = JSON.parse(readFileSync(join(root, 'package.json')));
   const entries = Object.entries(manifest.exports).filter(([, entry]) => entry.types);
   const config = ts.getParsedCommandLineOfConfigFile(join(dir, 'types/tsconfig.json'), {}, ts.sys);
