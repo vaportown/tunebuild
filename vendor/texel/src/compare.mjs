@@ -45,17 +45,19 @@ export function compare(left,right,rate,play,attacks) {
   }
   const reference = levels(channel)
 
-  function spectra(seconds) {
+  function spectra(seconds,centers,cover = false) {
     const size = Math.min(length,Math.round(rate*seconds))
     // On a sparse recording a uniform grid can miss every strike.
-    const count = attacks?.length ?? Math.min(160,Math.ceil(2*length/size))
+    const limit = 160, overlapping = Math.ceil(2*length/size)
+    if (cover && overlapping <= limit) centers = undefined
+    const count = centers?.length ?? Math.min(limit,overlapping)
     const bins = 2 ** Math.ceil(Math.log2(size))
     function magnitude(signals) {
       const {re,im,n,compute} = transform(signals[0],signals[1],size)
       const values = new Float32Array(bins*2*count)
       let i = 0, total = 0
       for (let j = 0; j < count; ++j) {
-        compute(attacks ? attacks[j]+size*.12 : (j+.5)*length/count,true)
+        compute(centers ? centers[j]+size*.12 : (j+.5)*length/count,true)
         for (let k = 1; k <= bins; ++k) {
           const l = (re[k]+re[n-k])**2+(im[k]-im[n-k])**2
           const r = (im[k]+im[n-k])**2+(re[n-k]-re[k])**2
@@ -75,7 +77,11 @@ export function compare(left,right,rate,play,attacks) {
     for (let j = 0; j < base.values.length; ++j) loss += (base.values[j]-gain*actual.values[j])**2
     return Math.sqrt(loss/Math.max(1e-20,base.total))
   }
-  const short = spectra(.018), long = spectra(.072)
+  // Center the short windows on contacts. Where the longer windows
+  // can overlap throughout the take, include the scrape or ringing
+  // between contacts as well.
+  const short = spectra(.018,attacks)
+  const long = spectra(.072,attacks,true)
   return (patch,seed) => {
     const out = play(patch,60,seed)
     const power = levels(out)

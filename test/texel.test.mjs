@@ -20,6 +20,34 @@ test('the six original factory VST3 files keep their bytes and order', () => {
   ]);
 });
 
+test('the fitted organ keeps its stereo beat above and below the recorded key', () => {
+  const sampleRate = 24000;
+  const organ = presets.find(p => p.name === 'Glass organ');
+  const play = (p, key) => render({...p, mode: 'hit'}, {sampleRate, key});
+  const fitted = fit(play(organ, 60), sampleRate, {quality: 'detailed', mode: 'hit', root: 60});
+  const saved = readPreset(vstPreset(fitted));
+  for (const key of [48, 60, 67]) {
+    const target = play(organ, key), actual = play(saved, key);
+    // Compare short stereo envelopes after a single level match across the note.
+    let a = 0, b = 0, cross = 0;
+    for (let c = 0; c < 2; ++c) {
+      assert.equal(target[c].length, actual[c].length);
+      for (let i = 0; i < target[c].length; i += 256) {
+        let x = 0, y = 0;
+        for (let j = i; j < Math.min(i + 256, target[c].length); ++j) {
+          x += target[c][j] ** 2;
+          y += actual[c][j] ** 2;
+        }
+        a += x;
+        b += y;
+        cross += Math.sqrt(x * y);
+      }
+    }
+    const error = Math.sqrt(Math.max(0, 2 - 2 * cross / Math.sqrt(a * b)));
+    assert.ok(error < .055, JSON.stringify({key, error}));
+  }
+});
+
 test('the SDK and VST3 container use one component for every factory sound', () => {
   assert.equal(classId, '544558454C314A7D996C8D734EC251A3');
   assert.equal(presets.length, 60);

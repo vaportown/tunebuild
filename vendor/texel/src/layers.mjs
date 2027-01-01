@@ -46,46 +46,91 @@ function frequencies(frames, duration) {
   }
 }
 
-// A dense texture may have no isolated peaks. Use a bank of narrow
-// overlapping Hann windows in frequency. Spacing is two cycles per
-// analysis window. A sinusoid half way between two centers contributes
-// half its amplitude to each, with both phases referred to the same time.
-export function clusters(left, right, rate, {focused = false, strike = 0} = {}) {
-  const duration = left.length/rate
-  // For a moving source, trade the weakest partials for closer
-  // measurements of the strongest ones. Keep the same byte budget.
-  const capacity = focused ? 12 : tones
-  // A hammer can leave a slowly ringing body after a few milliseconds.
-  // A wider bin shortens the window. Sample the complex phase about
-  // nine times per window so the attack doesn't bleed into the decay.
-  const grid = strike ? times(duration,4.5*strike,trackLimit) :
-    focused ? times(duration,45,trackLimit) : times(duration,60,512)
-  const step = strike || (focused ? 18 : 17.5)
+// Spacing is two cycles per Hann window. A sinusoid halfway between
+// two centers contributes half its amplitude to each. The phases of
+// both measurements refer to the same time.
+function windows(left,right,rate,step,bins,{base = 0, wide = false} = {}) {
   const span = 2 ** Math.ceil(Math.log2(4*rate/step))
   const stride = Math.round(span*step/rate)
   const length = Math.floor(2*span/stride)
   const {re,im,n,compute} = transform(left,right,length)
   const skip = Math.round(stride*n/span)
   const spacing = skip*rate/n
-  const end = Math.floor(Math.min(20000, .475*rate)/spacing)
   const scale = 2/(length*length)
-  const spectra = grid.map(t => {
-    const center = t*left.length
-    const offset = (center-compute(center,true))/rate
-    const complex = new Float64Array(4*(end+1)), power = new Float64Array(end+1)
+  const top = Math.min(base ? 1.2*base : 20000,wide ? .5*rate : .475*rate)
+  const end = Math.min(Math.floor(top/spacing),Math.ceil(n/(2*skip))-1)
+  const first = bins.length
+  for (let j = 1; j <= end; ++j) {
+    const hz = j*spacing
+    // The lowest bin of a short window is centered at DC. Distribute
+    // its response over a longer window so the shell underneath the
+    // impact can ring at its own pitch. At one cycle the limit is 1/2.
+    const u = base ? 2*hz/base : 0
+    const gain = Math.abs(u-1) < 1e-6 ? .5 : sinc(u)/(1-u*u)
+    bins.push({hz,gain,slow:!!base})
+  }
+  function read(center,complex,power,offset) {
+    offset.push((center-compute(center,true))/rate)
     let total = 0
     for (let j = 1; j <= end; ++j) {
-      const k = skip*j
-      const a = re[k]+re[n-k], b = im[n-k]-im[k]
-      const c = im[k]+im[n-k], d = re[k]-re[n-k]
-      complex[j*4] = a
-      complex[j*4+1] = b
-      complex[j*4+2] = c
-      complex[j*4+3] = d
-      power[j] = scale*(a*a+b*b+c*c+d*d)
-      total += power[j]
+      const k = skip*j, i = first+j-1, gain = bins[i].gain
+      const a = gain*(re[k]+re[n-k]), b = gain*(im[n-k]-im[k])
+      const c = gain*(im[k]+im[n-k]), d = gain*(re[k]-re[n-k])
+      complex[i*4] = a
+      complex[i*4+1] = b
+      complex[i*4+2] = c
+      complex[i*4+3] = d
+      power[i] = scale*(a*a+b*b+c*c+d*d)
+      total += power[i]
     }
-    return {t, offset, complex, power, total}
+    return total
+  }
+  return {read,spacing,scale}
+}
+
+// Spend the phase budget on the start of a noisy decay, then crossfade
+// into filtered noise. The tail needs measurements of color and stereo
+// correlation, which change more slowly than individual phases.
+function attackGrid(duration,spacing) {
+  const reach = 96/spacing
+  const cutoff = reach+.008 < duration ? reach : duration
+  const start = Math.ceil(cutoff*spacing*4)
+  const end = Math.ceil((duration-cutoff)*115)
+  const grid = Array.from({length:start+end+1},(_,i)=>{
+    const seconds = i <= start ? cutoff*i/start : cutoff+(duration-cutoff)*(i-start)/end
+    return Math.round(seconds*65535/duration)/65535
+  })
+  return {grid,cutoff}
+}
+
+// A dense texture may have no isolated peaks. Keep the strongest
+// frequency regions in oscillators and group the rest into noise bands.
+export function clusters(left, right, rate, options = {}) {
+  const {focused = false, fixed = 0, strike = 0, split = false, decay = false} = options
+  const duration = left.length/rate
+  const capacity = fixed ? 18 : focused ? 12 : tones
+  const bins = [null]
+  const step = strike || fixed || (focused ? 18 : 17.5)
+  const main = windows(left,right,rate,step,bins,{wide:split})
+  const bass = split ? windows(left,right,rate,Math.min(48,.5*strike),bins,{base:main.spacing}) : undefined
+  const end = bins.length-1
+  const transient = decay && attackGrid(duration,main.spacing)
+  // For a moving source, trade the weakest partials for closer
+  // measurements of the strongest ones. Keep the same byte budget.
+  let grid
+  if (transient) grid = transient.grid
+  else if (strike) grid = times(duration,(split ? 4 : 4.5)*strike,trackLimit)
+  else if (focused || fixed) grid = times(duration,45,trackLimit)
+  else grid = times(duration,60,512)
+  const tail = transient && transient.cutoff < duration ? analyzer(left,right,rate,.022,20000,Infinity) : undefined
+  const spectra = grid.map(t => {
+    const center = t*left.length, offset = []
+    const complex = new Float64Array(4*(end+1)), power = new Float64Array(end+1)
+    const mix = tail ? clamp(8*(1-t*duration/transient.cutoff),0,1) : 1
+    let total = main.read(center,complex,power,offset)
+    if (bass) total += bass.read(center,complex,power,offset)
+    const diffuse = mix < 1 ? tail(center,true).residual([]) : undefined
+    return {t, offset, complex, power, total, mix, diffuse}
   })
   const peak = Math.max(...spectra.map(f=>f.total))
   const radius = Math.max(1,Math.round((strike ? .013 : .073)*(grid.length-1)/duration))
@@ -93,19 +138,22 @@ export function clusters(left, right, rate, {focused = false, strike = 0} = {}) 
   const weights = new Float64Array(end+1)
   const owner = new Int16Array(end+1)
   let count = 0
-  const frames = spectra.map(({t,offset,complex,total},index) => {
+  function assign(index) {
     // Rank over a neighborhood so that two crossing bands do not keep
-    // displacing each other from the last oscillator.
+    // displacing each other from the last oscillator. On a fixed grid
+    // choose the bins once for the full recording.
     weights.fill(0)
-    for (let i = Math.max(0,index-radius); i <= Math.min(grid.length-1,index+radius); ++i) {
-      const w = 1 - Math.abs(i-index)/(radius+1)
+    const start = fixed ? 0 : Math.max(0,index-radius)
+    const stop = fixed ? grid.length : Math.min(grid.length,index+radius+1)
+    for (let i = start; i < stop; ++i) {
+      const w = fixed ? 1/grid.length : 1 - Math.abs(i-index)/(radius+1)
       const power = spectra[i].power
       for (let j = 1; j <= end; ++j) weights[j] += w*power[j]
     }
     for (const {idle,bin} of voices) if (bin && !idle) weights[bin] *= 2
     const ranked = []
     for (let j = 1; j <= end; ++j) {
-      if (j*spacing >= 16 && weights[j] > peak*1e-7) ranked.push(j)
+      if (bins[j].hz >= 16 && bins[j].hz <= .475*rate && weights[j] > peak*1e-7) ranked.push(j)
     }
     ranked.sort((a,b) => weights[b]-weights[a])
     const wanted = new Set(ranked.slice(0,capacity))
@@ -124,13 +172,19 @@ export function clusters(left, right, rate, {focused = false, strike = 0} = {}) 
       v.idle = 0
       count = Math.max(count,i+1)
     }
+  }
+  const frames = spectra.map(({t,offset,complex,total,mix,diffuse},index) => {
+    if (!fixed || !index) assign(index)
     const slots = [], residual = new Float64Array(3*cells)
     for (let j = 1; j <= end; ++j) {
       const a = complex[j*4], b = complex[j*4+1], c = complex[j*4+2], d = complex[j*4+3]
-      const hz = j*spacing
-      if (owner[j] >= 0) slots[owner[j]] = point(hz,hz*offset,a,b,c,d,scale)
+      const {hz,slow} = bins[j]
+      const scale = (slow ? bass : main).scale*mix*mix
+      if (owner[j] >= 0) slots[owner[j]] = point(hz,hz*offset[slow ? 1 : 0],a,b,c,d,scale)
       else {
-        const k = 3*cell(hz)
+        // Oscillators fade out near Nyquist. Keep the remaining energy
+        // in the highest audible noise band on low-rate recordings.
+        const k = 3*cell(Math.min(hz,.475*rate))
         residual[k] += scale*(a*a+b*b)
         residual[k+1] += scale*(c*c+d*d)
         residual[k+2] += scale*(a*c+b*d)
@@ -138,12 +192,32 @@ export function clusters(left, right, rate, {focused = false, strike = 0} = {}) 
     }
     // Neighboring Hann windows add coherently in the pitched layer.
     // For independent noise, compensate their mean squared overlap.
+    total *= mix*mix
     for (let i = 0; i < cells; ++i) total += (residual[i*3]+residual[i*3+1])/3
     for (let i = 0; i < residual.length; ++i) residual[i] *= 4/3
+    if (diffuse) {
+      for (let i = 0; i < residual.length; ++i) {
+        const value = (1-mix*mix)*diffuse[i]
+        residual[i] += value
+        if (i%3 !== 2) total += value
+      }
+    }
     return {t,slots,total,residual,weight:1/grid.length}
   })
+  if (fixed) {
+    // All centers lie on multiples of a single frequency. A silent
+    // oscillator supplies that clock. Its harmonics store the measured
+    // phase within each band, leaving more bytes for stereo movement.
+    const spacing = main.spacing
+    const orders = voices.slice(0,count).map(({bin})=>bin >= 2 && bin <= 63 ? bin : 0)
+    if (spacing < 16 || !orders.some(Boolean)) return
+    for (const f of frames) {
+      f.slots.unshift({hz:spacing,phase:wrap(spacing*f.t*duration),l:0,r:0,offset:0,energy:0})
+    }
+    return {frames,count:count+1,orders:[0,...orders],average:fixed > 18}
+  }
   frequencies(frames,duration)
-  return {frames,count}
+  return {frames,count,rapid:split}
 }
 
 // Estimate the centers of sustained layers using the full observation.

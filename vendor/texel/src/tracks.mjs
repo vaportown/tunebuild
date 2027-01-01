@@ -9,6 +9,7 @@ import {cell,partition} from './residual.mjs'
 import {clusters, sustained} from './layers.mjs'
 import {strikes} from './strikes.mjs'
 import {air} from './air.mjs'
+import {duet} from './choir.mjs'
 import {contour,harmonics} from './harmonics.mjs'
 import {compare, octave, preview} from './compare.mjs'
 
@@ -298,7 +299,11 @@ export function analyzeDetail(left, right, rate) {
     shape = profile(l,r,rate/down,true)
   }
   const single = harmonic(frames)
-  const guide = duration >= .48 && tonal > .48 && lanes.length > 1 ? contour(frames,single) : undefined
+  // With only two peaks there cannot be a third harmonic to confirm
+  // the series. A second stereo direction can supply that evidence.
+  const sparsePair = !polarity && lanes.length === 2 && duration >= 1
+  const guide = duration >= .48 && tonal > .48 && lanes.length > 1 ?
+    contour(frames,single || sparsePair) : undefined
   // A bright pulse train can have as much peak energy as a short hit.
   // Keep keyboard tracking when a harmonic series spans the recording.
   if (shape.impulse && !shape.decays && !shape.sparse && (single || tonal > .8) &&
@@ -391,7 +396,8 @@ export function selectDetail(patch, {l,r,rate,tonal,polarity,count,shape,pack,si
   // Let the short-window model compete when the decay extends beyond
   // the modes measured by strikes(). Keep isolated impulses isolated.
   const tail = !attack && shape.decays && shape.last-shape.first >= 16
-  const limited = duration < .16 || (shape.sparse && !tail) || (count <= 1 && tonal > .95 && !shape.decays)
+  const brief = duration < .16 && (tonal >= .72 || shape.last-shape.first < 16)
+  const limited = brief || (shape.sparse && !tail) || (count <= 1 && tonal > .95 && !shape.decays)
   if (limited && !attack) return patch
   const play = preview(l.length,rate)
   const evaluate = compare(l,r,rate,play,attack?.centers)
@@ -409,11 +415,14 @@ export function selectDetail(patch, {l,r,rate,tonal,polarity,count,shape,pack,si
     const result = evaluate(candidate)
     consider(candidate,result,penalty)
     if ((contacts || layers.rapid) && result.out && result.loss > .11 && result.loss < best+.15) {
-      const levels = balance(l,r,rate,result.out,data.envelope,data.limit)
+      const levels = balance(l,r,rate,result.out,data.envelope,data.limit,{
+        average:layers.average,
+        series:layers.rapid && duration > 2,
+      })
       const adjusted = {...patch,detail:data.pack(levels)}
       consider(adjusted,evaluate(adjusted),penalty)
     }
-    return result.loss
+    return {candidate,loss:result.loss}
   }
   const initial = evaluate(patch)
   // A strong onset can belong to a pitched, sustained resonance.
@@ -448,20 +457,31 @@ export function selectDetail(patch, {l,r,rate,tonal,polarity,count,shape,pack,si
     }
   }
   const connected = guide && (!shape.impulse || ringing) ? harmonics(l,r,rate,guide) : undefined
-  const sharedLoss = tryLayers(connected,0)
+  const sharedLoss = tryLayers(connected,0)?.loss
   const coherent = sharedLoss < .10
   const held = pitched && !coherent ? sustained(l,r,rate) : undefined
-  const sustainedLoss = tryLayers(held?.primary,0)
-  const unisonLoss = tryLayers(held?.detuned,0)
+  const sustainedLoss = tryLayers(held?.primary,0)?.loss
+  const unisonLoss = tryLayers(held?.detuned,0)?.loss
   // A coherent stack retains the pitch trajectory of each voice. On
   // close matches prefer it to an envelope tracking their interference.
-  const ensembleLoss = tryLayers(held?.ensemble,-.025*(1-linked))
+  const preference = -.025*(1-linked)
+  const ensemble = tryLayers(held?.ensemble,preference)
+  // Long-window peaks can put an extra voice on a vibrato sideband.
+  // If that fit is poor, try separating the two stereo directions.
+  const pair = pitched && guide && !polarity && !(ensemble?.loss < .035) ?
+    tryLayers(duet(l,r,rate,guide),preference) : undefined
+  // A single oscillator can follow a beat at the original pitch.
+  // Changing pitch must also change the beat rate. Comparing spectral
+  // frames at their original times would reward keeping it fixed.
+  if (pair && linked < .5 && pair.loss < .055 && pair.loss <= best+.014) {
+    return pair.candidate
+  }
   if (best > .105) tryLayers(sweeps(l,r,rate),.003)
   // Prefer independently tuned families over fixed analysis bins if
   // both play the source well. Keep a tighter match on nonstationary
   // sounds such as a motor changing speed or a moving filter.
   const layered = (held?.primary?.layered && !single && sustainedLoss < .10) ||
-    unisonLoss < .10 || ensembleLoss < .10
+    unisonLoss < .10 || ensemble?.loss < .10 || pair?.loss < .10
   if (best > .062-.035*linked || (pitched && best > .04) || (tail && best > .028)) {
     // When the source clock follows pitch, the interference between
     // neighboring bins speeds up by exactly the same amount as a beat.
@@ -471,8 +491,24 @@ export function selectDetail(patch, {l,r,rate,tonal,polarity,count,shape,pack,si
       tryLayers(clusters(l,r,rate,{strike:low ? 36 : 70}),penalty,contacts)
     }
     tryLayers(clusters(l,r,rate),penalty,contacts)
+    if (duration <= 4 && best > .10 && tonal < .72) {
+      // Fit shorter windows to dense contacts. Allow roughly the same
+      // number of phase measurements on a scrape and a brief crack.
+      const strike = Math.min(145/duration,215)
+      tryLayers(clusters(l,r,rate,{strike,split:true}),penalty)
+      if ((duration < .36 || (shape.decays && shape.first < 20)) && best > .10) {
+        const width = clamp(195/duration,280,655)
+        tryLayers(clusters(l,r,rate,{strike:width,split:true,decay:shape.decays}),penalty)
+      }
+    }
     if (duration > 8 && best > .09 && tonal > .025) {
       tryLayers(clusters(l,r,rate,{focused:true}),penalty,contacts)
+    }
+    if (duration > 8 && best > .09 && tonal < .65) {
+      // Broad spray benefits from shorter windows. Keep the finer
+      // frequency spacing for a low wash or a pitched component.
+      const fixed = !low && tonal < .10 ? 24 : 18
+      tryLayers(clusters(l,r,rate,{fixed}),penalty,contacts)
     }
   }
   const window = coherent ? .075 : layered ? .06 : .03
