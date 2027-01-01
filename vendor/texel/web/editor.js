@@ -1,22 +1,66 @@
 // SPDX-License-Identifier: MIT
+import {defaults as advanced,parameters} from '../src/patch.mjs'
+import {plot} from '../src/plot.mjs'
+
 // One control surface for WebKit in a plug-in and for an ordinary web page.
 // No requests, file access, or evaluation of preset text.
 (() => {
   if (customElements.get('texel-editor')) return
-  const defaults = [.7, .5, .5, .5, .5, .5, .5, 0]
-  const names = ['Level', 'Tune', 'Color', 'Motion', 'Time', 'Width', 'Noise']
-  const bank = ['Porcelain', 'Copper plate', 'Reed', 'Glass organ', 'Shoreline', 'Static rain']
+  const defaults = [.7, .5, .5, .5, .5, .5, .5, 0, ...parameters.slice(8).map(k=>advanced[k])]
+  const labels = {autopan:'Auto pan',sensitivity:'Velocity',keyTime:'Key speed',keyPan:'Key pan'}
+  const names = parameters.map(k => labels[k] ?? k[0].toUpperCase()+k.slice(1))
+  const pages = ['Sound','Shape','Modulation','Space','Keys']
+  const loop = parameters.indexOf('loop')
+  const help = [
+    'Adjust the voice level before effects. At zero, tails ring out.', 'Shift the pitch up or down two octaves.', 'Tilt the balance toward bass or treble.',
+    'Vary the levels and tuning of the partials.', 'Stretch the source without changing pitch.',
+    'Adjust the stereo field. Zero folds to mono.', 'Adjust the noise layer.', '',
+    'Fade in each new key.', 'Set the time from peak to sustain.', 'Set the level after decay.',
+    'Scale the release after you lift a key in Note or Texture mode.', 'Low-pass filter frequency.',
+    'Emphasize frequencies near the cutoff.', 'Push the signal into saturation.',
+    'Set the modulation frequency.', 'Set the depth of pitch modulation.',
+    'Modulate the volume.', 'Move the sound left and right.', 'Sweep the low-pass cutoff.',
+    'Slide between overlapping keys in Note mode.', 'Crossfade from the detailed layer to the compact neural model.',
+    'Mix in short, modulated copies.', 'Set the interval between echoes.', 'Feed echoes back into the delay.',
+    'Mix in alternating stereo echoes.', 'Set the reverb decay time.', 'Absorb high frequencies in the reverb.',
+    'Mix in the room sound.',
+    'Set the velocity exponent. Zero gives full level. One responds linearly. Hold Shift to play softly.',
+    'Reduce treble on softer keystrokes.',
+    'Shorten higher notes and lengthen lower notes. At full strength an octave doubles the speed.',
+    'Move low keys left and high keys right.',
+    'Repeat held notes. Switch off to let them decay to the end of the sound.',
+    'Make the first part of the release drop faster.',
+    'Vary the tuning slightly with each new strike.',
+  ]
   const keyNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
   const shortcuts = 'AWSEDFTGYHUJKOLP;'
   const midi = n => keyNames[n % 12] + (Math.floor(n / 12) - 1)
   const clamp = (x, min, max) => Math.max(min, Math.min(max, x))
   const signed = n => (n > 0 ? '+' : '') + Number(n.toFixed(1))
-  function units(i, v) {
+  const duration = s => s < 1 ? Math.round(s*1000)+' ms' : Number(s.toFixed(2))+' s'
+  function units(i, v, mode) {
     if (i === 0) return v === 0 ? 'Mute' : signed(20 * Math.log10(v <= .7 ? v / .7 : 1 + (v - .7) / .3)) + ' dB'
     if (i === 1) return signed((v - .5) * 48) + ' st'
     if (i === 2) return signed((v - .5) * 24) + ' dB'
     if (i === 4) return Number((2 ** (v * 4 - 2)).toFixed(2)) + '×'
-    return Math.round(200 * v) + '%'
+    if (i < 8) return Math.round(200 * v) + '%'
+    if (i === 8 || i === 9) return duration(12*v**3+(i===9 ? .004 : 0))
+    if (i === 11) return mode === 0 ? 'Hit' : duration((mode === 1 ? .096 : .24)*2**(12*v-6))
+    if (i === 12) {
+      const hz = 20*2**(10*v)
+      return hz < 1000 ? Math.round(hz)+' Hz' : Number((hz/1000).toFixed(2))+' kHz'
+    }
+    if (i === 14) return Number((20*Math.log10(8)*v).toFixed(1))+' dB'
+    if (i === 15) return Number((.025*2**(10*v)).toFixed(3))+' Hz'
+    if (i === 16) return Number((200*v*v).toFixed(1))+' ct'
+    if (i === 19) return Number((6*v).toFixed(2))+' oct'
+    if (i === 20) return duration(2*v*v)
+    if (i === 23) return Math.round(15*2**(6*v))+' ms'
+    if (i === 26) return duration(.4*2**(5*v))
+    if (i === 29) return v === 0 ? 'Flat' : v === .5 ? 'Linear' : Number((4*v*v).toFixed(2))+'×'
+    if (i === loop) return mode === 0 ? 'Hit' : v ? 'On' : 'Off'
+    if (i === 35) return '±'+Number((25*v).toFixed(2))+' ct'
+    return Math.round(100*v)+'%'
   }
   // Mirror dsp::Sustain in the shared renderer for the Note playhead.
   function sustain(shape) {
@@ -44,7 +88,8 @@
     button:focus-visible,select:focus-visible,.knob:has(input:focus-visible){outline:2px solid white;outline-offset:3px}
     button:hover:enabled{color:white;background-color:#404043}
     .unit{height:490px;padding:17px 21px 19px;background:linear-gradient(165deg,#303135,#212224 70%);
-      display:grid;grid-template-rows:36px minmax(0,1fr) 110px 98px;gap:16px;border:1px solid #434449;box-shadow:inset 0 1px #ffffff12,inset 0 -2px #141517}
+      display:grid;grid-template-rows:36px minmax(0,1fr) 31px 108px 91px;gap:12px;border:1px solid #434449;box-shadow:inset 0 1px #ffffff12,inset 0 -2px #141517}
+    [hidden]{display:none!important}
     header,.badge,.modes,.bank,.info,.keyrow,.octaves{display:flex;align-items:center}
     header{gap:16px;justify-content:space-between}
     .badge{gap:8px;letter-spacing:-.055em;font-size:23px;font-weight:660;line-height:1}
@@ -68,10 +113,18 @@
     .info .light{width:6px;height:6px;border-radius:50%;margin-right:-6px;background:#68696a}
     .info .light.on{background:var(--accent);box-shadow:0 0 8px #ff7946}
     .info .status{flex:1;color:#e1e2de;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .info .layers{color:#d9d3cb}
+    .pages{display:flex;align-items:stretch;gap:22px;border-bottom:1px solid #ffffff20}
+    .pages [role=tablist]{display:flex;gap:22px}
+    .pages button{height:31px;font-size:13px;color:#c4c4c7;padding:0 6px;border-radius:3px 3px 0 0;border-bottom:2px solid transparent}
+    .pages button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
+    .pages .group{margin-left:auto;align-self:center;font-size:12px;color:#babbbd}
     .rack{display:grid;align-items:center;grid-template-columns:repeat(7,1fr);margin:0 -10px}
     .control{display:flex;align-items:center;flex-direction:column;gap:6px;min-width:0;font-size:13px;color:#e7e6e3}
     .control + .control{border-left:1px solid #ffffff0c}
     .control output{color:#bbbcc0;white-space:nowrap;text-align:center;font-size:11px}
+    .control:has(input:disabled){opacity:.45}
+    input[type=range]:disabled{cursor:default}
     .knob{position:relative;display:grid;place-items:center;width:70px;height:68px;border-radius:50%;touch-action:none}
     .knob svg{width:100%;height:100%;overflow:visible;position:absolute;inset:0}
     .disc{position:relative;width:70%;aspect-ratio:1;border-radius:50%;
@@ -96,8 +149,14 @@
     .key.down,.key.down:hover,.key.black.down{color:#421600;background:linear-gradient(#e5652f,#ff9b64);box-shadow:inset 0 -3px #b9440e}
     .key:focus-visible{outline:2px solid #c55c20;outline-offset:-3px}
     .key:before{content:'';position:absolute;inset:0}
+    .key[data-root]:after{content:'';position:absolute;width:5px;height:5px;bottom:26px;background:#c54a12;border-radius:50%}
+    .key.black[data-root]:after{background:#ff955e}
+    .key.down[data-root]:after{background:#501b07}
     @container (max-width:680px){
-      .unit{height:auto;padding:14px;grid-template-rows:auto 141px auto 91px;gap:14px}
+      .unit{height:auto;padding:14px;grid-template-rows:auto 141px 34px auto 91px;gap:13px}
+      .pages [role=tablist]{flex:1;justify-content:space-between;gap:4px}
+      .pages button{font-size:12px;height:34px;padding:0 5px}
+      .pages .group{display:none}
       header{flex-wrap:wrap;gap:10px}
       .badge{font-size:21px}.badge svg{width:23px}
       .modes{width:100%}.modes button{flex:1}
@@ -111,32 +170,35 @@
       .keys{gap:1px}
       .info{left:10px;right:10px;gap:10px;font-size:10px}
     }
+    @container (max-width:505px){.info .layers{display:none}}
     @container (max-width:370px){
-      .unit{padding:11px;gap:11px;grid-template-rows:auto 120px auto 85px}
+      .unit{padding:11px;gap:11px;grid-template-rows:auto 120px 34px auto 85px}
+      .pages button{padding:0 2px;font-size:11px}
       .bank select{font-size:12px;padding-left:1px}
       .bank button{width:24px}
       .badge{font-size:18px;gap:5px}
       .badge svg{width:18px}
       .control .knob{width:52px;height:50px}
       .control output{font-size:10px}
+      .control{font-size:11px}
       .key,.key.black{font-size:0}
     }
   `
   const icon = path => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
   const mark = '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M1 1h8v8H1zm10 0h8v8h-8zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8zm0 10h8v8h-8z"/><path opacity=".34" d="M21 11h8v8h-8zM1 21h8v8H1z"/></svg>'
-  const dial = (name, i) => `<label class="control"><span>${name}</span>
+  const dial = i => `<label class="control" title="${help[i]}"><span>${names[i]}</span>
     <span class="knob"><svg viewBox="0 0 70 70" aria-hidden="true" fill="none">
     <path d="M13.08 56.92 A31 31 0 1 1 56.92 56.92" stroke="#121315" stroke-width="3.5" stroke-linecap="round"/>
     <path d="M13.08 56.92 A31 31 0 1 1 56.92 56.92" stroke="var(--accent)" pathLength="100" stroke-width="2.8" stroke-linecap="round" class="arc"/>
     </svg><span class="disc"><span class="pointer"></span></span>
-    <input type="range" aria-label="${name}" data-id="${i}" min="0" max="1" step="0.001" value="${defaults[i]}">
+    <input type="range" aria-label="${names[i]}" aria-description="${help[i]}" data-id="${i}" min="0" max="1" step="${i === loop ? 1 : .001}" value="${defaults[i]}">
     </span><output></output></label>`
   const html = `<style>${style}</style><div class="unit">
     <header><div class="badge">${mark}Texel</div>
       <div class="bank">
         <button type="button" data-step="-1" aria-label="Previous patch">${icon('M12.5 5 7.5 10l5 5')}</button>
-        <div class="choose"><select aria-label="Patch">${bank.map((name, i) => `<option value="${i}">${name}</option>`).join('')}</select>
+        <div class="choose"><select aria-label="Patch"></select>
         ${icon('M6 8l4 4 4-4')}</div>
         <button type="button" data-step="1" aria-label="Next patch">${icon('M7.5 5l5 5-5 5')}</button>
       </div>
@@ -146,9 +208,15 @@
     </header>
     <div class="display"><canvas aria-hidden="true"></canvas><i class="cursor" hidden></i>
       <div class="info"><span class="light"></span><span class="status"></span>
-      <span>Root <b class="root"></b></span><span>Length <b class="time"></b></span></div>
+      <span class="layers"></span><span>Root <b class="root"></b></span><span>Length <b class="time"></b></span></div>
     </div>
-    <div class="rack">${names.map(dial).join('')}</div>
+    <div class="pages">
+      <div role="tablist" aria-label="Controls">${pages.map((name,i) =>
+        `<button role="tab" type="button" id="page-${i}" aria-controls="rack-${i}" data-page="${i}">${name}</button>`).join('')}</div>
+      <span class="group"></span>
+    </div>
+    ${pages.map((_,i) => `<div class="rack" role="tabpanel" id="rack-${i}" aria-labelledby="page-${i}" ${i?'hidden':''}>
+      ${Array.from({length:7},(_,j)=>dial((i ? 1+7*i : 0)+j)).join('')}</div>`).join('')}
     <div class="keyrow"><div class="transpose">Octave<div class="octaves">
       <button type="button" data-octave="-1" aria-label="Lower octave">−</button>
       <button type="button" data-octave="1" aria-label="Higher octave">+</button>
@@ -163,8 +231,24 @@
       this.get = selector => shadow.querySelector(selector)
       this.all = selector => [...shadow.querySelectorAll(selector)]
       this.bank = this.get('select')
+      this.catalog = []
       this.values = defaults.slice()
       this.held = new Map()
+      this.drags = new Set()
+      this.tabs = this.all('[data-page]')
+      this.tabs.forEach((tab, i) => {
+        tab.onclick = () => this.page(i)
+        tab.onkeydown = e => {
+          const n = this.tabs.length
+          const index = {ArrowLeft:(i+n-1)%n, ArrowRight:(i+1)%n, Home:0, End:n-1}[e.key]
+          if (!Number.isInteger(index)) return
+          e.preventDefault()
+          this.page(index)
+          this.tabs[index].focus()
+        }
+      })
+      this.page(0)
+      this.root = 60
       this.base = 60
       this.playing = -1
       this.duration = 1
@@ -175,12 +259,16 @@
         if (this.compact !== small) {
           this.stopKeys()
           this.compact = small
-          this.base = Math.min(this.base, small ? 108 : 96)
+          if (small && this.root > this.base + 12 && this.root <= this.base + 24) this.base += 12
+          this.base = Math.min(this.base, this.highest())
           this.keyboard()
         }
         this.draw()
       })
-      this.onBlur = () => this.stopKeys()
+      this.onBlur = () => {
+        this.stopKeys()
+        this.finishDrags()
+      }
       this.onKey = e => {
         // Release the physical key even if modifiers changed its glyph.
         if (e.type === 'keyup') {
@@ -196,14 +284,15 @@
           (target.matches?.('input') && !this.shadowRoot.contains(target))) return
         const i = shortcuts.indexOf(e.key.toUpperCase())
         if (i < 0 || e.key.length !== 1 || i + this.base > 127) return
-        this.down(e.code, this.base + i)
+        this.down(e.code, this.base + i, e.shiftKey ? .4 : 1)
         e.preventDefault()
       }
       this.bank.onchange = () => this.choose(Number(this.bank.value))
       for (const b of this.all('[data-step]')) b.onclick = () => {
         const step = Number(b.dataset.step)
         const i = this.factory < 0 && step < 0 ? 0 : this.factory
-        this.choose((i + step + bank.length) % bank.length)
+        const n = this.catalog.length
+        if (n) this.choose((i + step + n) % n)
       }
       for (const b of this.all('[data-mode]')) b.onclick = () => this.set(7, Number(b.dataset.mode))
       for (const b of this.all('[data-octave]')) b.onclick = () => {
@@ -211,36 +300,42 @@
         this.base += Number(b.dataset.octave) * 12
         this.keyboard()
       }
-      this.all('input').forEach((input, id) => {
+      this.all('input').forEach(input => {
+        const id = Number(input.dataset.id)
         let drag
         input.onpointerdown = e => {
-          if (drag || e.button !== 0) return
+          if (drag || input.disabled || e.button !== 0) return
           e.preventDefault()
           input.focus({preventScroll: true})
           input.setPointerCapture(e.pointerId)
           drag = {x: e.clientX, y: e.clientY, start: this.values[id], id: e.pointerId}
-          this.send(id, this.values[id], 0)
+          this.drags.add(finish)
+          this.parameter(id, this.values[id], 0)
+          if (id === loop) this.set(id,1-this.values[id])
         }
         input.onpointermove = e => {
-          if (drag?.id !== e.pointerId) return
+          if (drag?.id !== e.pointerId || id === loop) return
           const delta = (drag.y - e.clientY + e.clientX - drag.x) / (e.shiftKey ? 1000 : 155)
           let value = clamp(drag.start + delta, 0, 1)
           if (id === 1 && !e.shiftKey) value = Math.round(48 * value) / 48
           this.set(id, value)
         }
         const finish = e => {
-          if (drag?.id !== e.pointerId) return
+          if (!drag || (e && drag.id !== e.pointerId)) return
+          this.drags.delete(finish)
+          if (input.hasPointerCapture(drag.id)) input.releasePointerCapture(drag.id)
           drag = null
-          this.send(id, this.values[id], 2)
+          this.parameter(id, this.values[id], 2)
         }
         input.onlostpointercapture = input.onpointercancel = input.onpointerup = finish
         input.oninput = () => this.set(id, Number(input.value))
-        input.ondblclick = () => this.set(id, defaults[id])
+        input.ondblclick = () => { if (id !== loop) this.set(id, defaults[id]) }
         input.onkeydown = e => {
           if (e.key === 'Home' || e.key === 'End') return
           const direction = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1}[e.key]
           if (!direction) return
           e.preventDefault()
+          if (id === loop) return this.set(id, Number(direction > 0))
           const step = id === 1 ? 1 / 48 : .01
           this.set(id, clamp(this.values[id] + direction * (e.shiftKey ? .001 : step), 0, 1))
         }
@@ -256,7 +351,7 @@
       window.addEventListener('keyup', this.onKey)
     }
     disconnectedCallback() {
-      this.stopKeys()
+      this.onBlur()
       this.resize.disconnect()
       window.removeEventListener('blur', this.onBlur)
       window.removeEventListener('keydown', this.onKey)
@@ -269,17 +364,56 @@
       if (port) port.postMessage(detail)
       else this.dispatchEvent(new CustomEvent('texel-change', {detail, bubbles: true}))
     }
+    // The host protocol reserves 8, 9 and 10 for program and key events.
+    parameter(id, value, phase) {
+      this.send(id < 8 ? id : id + 8, value, phase)
+    }
+    finishDrags() {
+      for (const finish of this.drags) finish()
+    }
+    page(index) {
+      this.finishDrags()
+      this.tabs.forEach((tab, i) => {
+        tab.tabIndex = index === i ? 0 : -1
+        tab.setAttribute('aria-selected', String(index === i))
+        this.get('#rack-' + i).hidden = index !== i
+      })
+    }
     set(id, value) {
       this.values[id] = value
       this.paint()
-      this.send(id, value)
+      this.parameter(id, value)
     }
     choose(i) {
       if (i < 0) return
-      this.stopKeys()
+      this.onBlur()
       this.send(8, i)
     }
-    update({name, values, root, duration, factory, playing = -1, envelope}) {
+    update({name, values, root, duration, factory, playing = -1, envelope, catalog, detail}) {
+      if (catalog && this.catalog !== catalog) {
+        this.catalog = catalog
+        this.bank.replaceChildren()
+        this.imported = null
+        let group
+        catalog.forEach((program, i) => {
+          if (group?.label !== program.group) {
+            group = document.createElement('optgroup')
+            group.label = program.group
+            this.bank.append(group)
+          }
+          group.append(new Option(program.name, String(i)))
+        })
+      }
+      if (detail !== undefined && this.detail !== detail) {
+        this.detail = detail
+        this.map = detail ? plot(detail) : null
+        const count = (n,label) => n+' '+label+(n === 1 ? '' : 's')
+        this.get('.layers').textContent = this.map ? [
+          this.map.tones && count(this.map.tones, 'tone'), this.map.bands && count(this.map.bands, 'band'),
+        ].filter(Boolean).join(' · ') : 'Neural'
+        this.get('input[data-id="21"]').disabled = !this.map
+      }
+      this.get('.group').textContent = this.catalog[factory]?.group ?? 'Custom'
       if (factory < 0) {
         if (!this.imported) {
           this.imported = new Option('', '-1')
@@ -293,19 +427,30 @@
       }
       if (this.playing !== playing && playing >= 0) this.started = performance.now()
       this.playing = playing
-      this.get('.root').textContent = midi(Math.round(root))
+      this.pitch = root
+      if (this.root !== Math.round(root) || this.factory !== factory || this.patchName !== name) {
+        this.patchName = name
+        this.root = Math.round(root)
+        this.base = Math.min(this.highest(), 12 * Math.floor(this.root / 12))
+        this.keyboard()
+      }
+      this.get('.root').textContent = midi(this.root)
       this.duration = duration
       this.factory = factory
       this.bank.value = String(factory)
-      this.values = values.slice()
+      this.values = defaults.map((v,i) => values[i] ?? v)
       if (envelope) this.envelope = envelope
       this.paint()
     }
 
     paint() {
-      this.all('input').forEach((input, i) => {
+      this.all('input').forEach(input => {
+        const i = Number(input.dataset.id)
         const dial = input.parentElement, v = this.values[i]
-        const unit = units(i, v)
+        const unit = units(i, v, this.values[7])
+        if (i === 11 || i === loop || i === 34) input.disabled = this.values[7] === 0
+        if (i === 20) input.disabled = this.values[7] !== .5
+        if (i === 31) input.disabled = this.values[7] === 1
         input.value = String(v)
         input.setAttribute('aria-valuetext', unit)
         dial.style.setProperty('--degrees', v * 270 - 135 + 'deg')
@@ -320,14 +465,17 @@
       this.lights()
     }
 
+    highest() {
+      return this.compact ? 120 : 108
+    }
     keyboard() {
-      const n = this.compact ? 12 : 24
+      const n = Math.min(this.compact ? 12 : 24,127-this.base)
       for (const b of this.all('[data-octave]')) {
-        b.disabled = b.dataset.octave === '-1' ? this.base === 0 : this.base + n + 12 > 127
+        b.disabled = b.dataset.octave === '-1' ? this.base === 0 : this.base === this.highest()
       }
       const keys = this.get('.keys')
       keys.replaceChildren()
-      const count = n === 12 ? 8 : 15
+      const count = Math.floor(n/12)*7 + [1,1,2,2,3,4,4,5,5,6,6,7][n%12]
       keys.style.setProperty('--whites', count)
       let whites = 0
       for (let i = 0; i <= n; i++) {
@@ -335,29 +483,35 @@
         const b = document.createElement('button')
         b.type = 'button'
         b.dataset.key = key
+        b.toggleAttribute('data-root', key === this.root)
         b.className = 'key'
         if (keyNames[i % 12].length > 1) {
           b.classList.add('black')
           b.style.left = whites / count * 100 + '%'
         } else whites++
         b.setAttribute('aria-label', 'Play ' + midi(key))
+        b.title = 'Press nearer the front edge for a stronger strike. Hold Shift to play softly.'
         b.textContent = shortcuts[i] ?? ''
+        const velocity = (e, target) => {
+          const rect = target.getBoundingClientRect()
+          return e.shiftKey ? .4 : .25+.75*clamp((e.clientY-rect.top)/rect.height,0,1)
+        }
         b.onpointerdown = e => {
           if (e.button !== 0) return
           e.preventDefault()
           b.setPointerCapture(e.pointerId)
-          this.down(e.pointerId, key)
+          this.down(e.pointerId, key, velocity(e,b))
         }
         b.onpointermove = e => {
           if (!this.held.has(e.pointerId)) return
           const target = this.shadowRoot.elementFromPoint(e.clientX, e.clientY)?.closest('[data-key]')
-          if (target) this.down(e.pointerId, Number(target.dataset.key))
+          if (target) this.down(e.pointerId, Number(target.dataset.key), velocity(e,target))
         }
         b.onpointerup = b.onpointercancel = b.onlostpointercapture = e => this.up(e.pointerId)
         b.onkeydown = e => {
           if (e.key !== ' ' && e.key !== 'Enter') return
           e.preventDefault()
-          if (!e.repeat) this.down('focus', key)
+          if (!e.repeat) this.down('focus', key, e.shiftKey ? .4 : 1)
         }
         b.onblur = b.onkeyup = () => this.up('focus')
         b.onclick = e => {
@@ -369,14 +523,14 @@
         keys.append(b)
       }
     }
-    down(id, key) {
+    down(id, key, velocity = 1) {
       if (this.held.get(id) === key) return
       this.up(id)
       const previous = [...this.held.values()].includes(key)
       this.held.set(id, key)
       if (!previous) {
         this.started = performance.now()
-        this.send(9, key)
+        this.send(9, key, velocity)
         this.lights()
       }
     }
@@ -387,6 +541,7 @@
       this.lights()
     }
     stopKeys() {
+      clearTimeout(this.assist)
       for (const id of this.held.keys()) this.up(id)
     }
     lights() {
@@ -407,12 +562,21 @@
         canvas.width = Math.round(w * scale)
         canvas.height = Math.round(h * scale)
       }
-      const ctx = canvas.getContext('2d')
-      ctx.setTransform(scale, 0, 0, scale, 0, 0)
-      ctx.clearRect(0, 0, w, h)
       const edge = w < 380 ? 11 : 16
       const left = edge, right = w - edge, bottom = h - 18, top = 34
       const width = right - left
+      const key = [w,h,scale,this.map ?? this.envelope,...this.values.slice(2,7)]
+      if (!this.drawing || key.some((v,i) => v !== this.drawing[i])) {
+        this.drawing = key
+        const ctx = canvas.getContext('2d')
+        ctx.setTransform(scale, 0, 0, scale, 0, 0)
+        ctx.clearRect(0, 0, w, h)
+        this.contours(ctx, left, width, top, bottom)
+      }
+      this.playhead(left,width)
+    }
+
+    contours(ctx, left, width, top, bottom) {
       ctx.lineWidth = 1
       ctx.strokeStyle = '#ffffff0f'
       ctx.beginPath()
@@ -426,9 +590,10 @@
       for (let i = 0; i < 5; i++) {
         const y = Math.floor(top + i * (bottom - top) / 4) + .5
         ctx.moveTo(left, y)
-        ctx.lineTo(right, y)
+        ctx.lineTo(left+width, y)
       }
       ctx.stroke()
+      if (this.map) return this.spectrum(ctx, left, width, top, bottom)
       // A stack of contours of the fitted RMS envelope. Source time on
       // the horizontal axis, fractional level along the depth of the stack.
       const shape = this.envelope
@@ -465,17 +630,58 @@
         ctx.fill()
       }
       ctx.globalAlpha = 1
+    }
+
+    spectrum(ctx, left, width, top, bottom) {
+      const {pitched,diffuse,peak} = this.map
+      const rows = pitched.length-1, count = pitched[0].length-1
+      const skew = width*.09*this.values[5], depth = (bottom-top)*.52
+      const noise = (2*this.values[6])**2, tilt = this.values[2]-.5
+      const levels = new Float32Array(count+1)
+      for (let i = rows; i >= 0; --i) {
+        const t = i/rows
+        const gain = 2**((2*t-1)*tilt*3)/peak
+        const x = left+skew*t, y = bottom-depth*t
+        const power = (r,j) => pitched[r][j]+noise*diffuse[r][j]
+        for (let j = 0; j <= count; ++j) {
+          const v = power(i,j)+.18*((i ? power(i-1,j) : 0)+(i<rows ? power(i+1,j) : 0))
+          levels[j] = Math.min(1,(v*gain)**.28)
+        }
+        ctx.beginPath()
+        for (let j = 0; j <= count; ++j) {
+          const a = levels[j]
+          const amp = .72*a + .14*((levels[j-1] ?? a)+(levels[j+1] ?? a))
+          ctx.lineTo(x+(width-skew)*j/count, y-amp*(bottom-top-depth))
+        }
+        ctx.strokeStyle = `hsl(${12+24*t+6*tilt} 100% ${55+16*t}%)`
+        ctx.globalAlpha = .79+.2*t
+        ctx.stroke()
+        ctx.lineTo(x+width-skew, y+.5)
+        ctx.lineTo(x, y+.5)
+        ctx.closePath()
+        ctx.fillStyle = '#291812'
+        ctx.globalAlpha = .55
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+    }
+
+    playhead(left, width) {
       // Move only the playhead during a held note. Redrawing the contours
       // on every display refresh competes with a host's other plug-ins.
       const cursor = this.get('.cursor')
       cursor.hidden = true
       if (this.playing < 0 && !this.held.size) return
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const [start, leg] = this.values[7] === .5 ? sustain(shape) : [.025, 1]
+      const once = this.values[7] === 0 || !this.values[loop]
+      const [start, leg] = !once && this.values[7] === .5 ? (this.map?.sustain ?? sustain(this.envelope)) : [.025, 1]
+      const key = [...this.held.values()].at(-1) ?? this.playing
+      const track = this.values[7] === 1 ? 0 : this.values[31]*(key-this.pitch)/12
+      const seconds = this.duration * 2**clamp(4*this.values[4]-2-track,-2,2)
       const span = leg - start
       const tick = () => {
-        const pos = (performance.now() - this.started) / (1000 * this.lengthSeconds)
-        if (this.values[7] === 0 && pos > 1) {
+        const pos = (performance.now() - this.started) / (1000 * seconds)
+        if (once && pos > 1) {
           cursor.hidden = true
           return
         }

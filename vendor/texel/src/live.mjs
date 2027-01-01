@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-import {validatePatch} from './patch.mjs'
+import {expression} from './expression.mjs'
+import {encodePatch, parameters} from './patch.mjs'
 import {presets} from './presets.mjs'
 
 const loading = new WeakMap()
@@ -26,19 +27,21 @@ export async function createTexel(context, {
     if (!Number.isFinite(velocity) || velocity < 0 || velocity > 1) throw new RangeError('Use velocity from 0 to 1.')
     return [key, velocity, id]
   }
-  const initial = validatePatch(patch)
+  const state = encodePatch(patch)
   // Offline rendering can finish before a MessagePort delivers the first
   // key. A note supplied at construction always starts at frame zero.
   const start = note === undefined ? undefined : trigger(note.key, note.velocity, note.id)
   await worklet(context, workletURL)
-  const node = new AudioWorkletNode(context, 'texel-v1', {
-    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {patch: initial, start},
+  const node = new AudioWorkletNode(context, 'texel-v2', {
+    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {state, start},
   })
   let closed = false, revision = 0
   function send(type, ...args) {
     if (closed) throw new Error('Texel has been closed.')
-    if (type !== 'set') ++revision
-    node.port.postMessage({type, args, revision})
+    if (['on', 'off', 'setPatch', 'reset'].includes(type)) ++revision
+    const message = {type, args, revision}
+    if (type === 'setPatch') node.port.postMessage(message, [args[0].buffer])
+    else node.port.postMessage(message)
   }
   function dispose() {
     if (closed) return
@@ -63,44 +66,72 @@ export async function createTexel(context, {
   }
   return {
     node,
+    ...expression(send),
     on(key, velocity, id) { send('on', ...trigger(key, velocity, id)) },
     off(key, id = -1) { keyId(key, id); send('off', key, id) },
     set(index, value) {
-      if (!Number.isInteger(index) || index < 0 || index > 7 || !Number.isFinite(value) || value < 0 || value > 1) {
-        throw new RangeError('Use a parameter from 0 to 7 and a value from 0 to 1.')
+      if (!Number.isInteger(index) || index < 0 || index >= parameters.length || !Number.isFinite(value) || value < 0 || value > 1) {
+        throw new RangeError('Use a parameter from 0 to ' + (parameters.length-1) + ' and a value from 0 to 1.')
       }
       send('set', index, value)
     },
-    setPatch(value) { send('setPatch', validatePatch(value)) },
+    setPatch(value) { send('setPatch', encodePatch(value)) },
     stop() { send('reset') },
     dispose,
   }
 }
 
-/** Run one fit in a dedicated module worker. Abort terminates the fit. */
-export function fitAsync(channels, sampleRate, {signal,
-  workerURL = new URL('./texel-worker.js', import.meta.url), ...options} = {}) {
+// One module worker per task. Termination cancels costly transforms
+// even inside their synchronous inner loops.
+function run(message, signal, workerURL = new URL('./texel-worker.js', import.meta.url), onProgress) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason)
+    if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('Use a function for onProgress.')
     const url = new URL(workerURL, import.meta.url)
     // A module worker must start on the page's origin. When a site imports
     // Texel from a CDN, let its own module import the CORS-enabled worker.
     const remote = (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== globalThis.location?.origin
     const entry = remote ? URL.createObjectURL(new Blob(['import ', JSON.stringify(url.href)],
       {type: 'text/javascript'})) : url
-    let worker
+    let worker, finished = false
     try { worker = new Worker(entry, {type: 'module'}) }
-    finally { if (remote) URL.revokeObjectURL(entry) }
+    catch (error) {
+      if (remote) URL.revokeObjectURL(entry)
+      throw error
+    }
     function finish(callback, value) {
+      if (finished) return
+      finished = true
       signal?.removeEventListener('abort', abort)
       worker.terminate()
+      if (remote) URL.revokeObjectURL(entry)
       callback(value)
     }
     const abort = () => finish(reject, signal.reason)
-    signal?.addEventListener('abort', abort, {once: true})
-    worker.onerror = () => finish(reject, new Error('Could not run the Texel fitting worker.'))
-    worker.onmessage = ({data}) => data.patch ? finish(resolve, data.patch) : finish(reject, new Error(data.error))
-    try { worker.postMessage({channels, sampleRate, options}) }
-    catch (error) { finish(reject, error) }
+    worker.onmessageerror = worker.onerror = () => finish(reject, new Error('Could not run the Texel audio worker.'))
+    worker.onmessage = ({data}) => {
+      if (finished) return
+      if (data.stage) {
+        try { onProgress?.(data.stage) }
+        catch (error) { finish(reject,error) }
+      } else if (data.patch || data.wav || data.preview) finish(resolve,data.patch ?? data.wav ?? data.preview)
+      else finish(reject,new Error(data.error))
+    }
+    try {
+      signal?.addEventListener('abort', abort, {once: true})
+      worker.postMessage(message)
+    } catch (error) { finish(reject, error) }
   })
+}
+
+export function fitAsync(channels, sampleRate, {signal, workerURL, onProgress, ...options} = {}) {
+  return run({channels,sampleRate,options,progress:Boolean(onProgress)},signal,workerURL,onProgress)
+}
+
+export function fitWithPreview(channels, sampleRate, {signal, workerURL, onProgress, ...options} = {}) {
+  return run({type:'preview',channels,sampleRate,options,progress:Boolean(onProgress)},signal,workerURL,onProgress)
+}
+
+export function exportWav(patch, {signal, workerURL, ...options} = {}) {
+  return run({type:'export',patch,options},signal,workerURL)
 }

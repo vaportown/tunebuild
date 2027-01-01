@@ -25,21 +25,54 @@ export async function checkTexel(page, sdk, kind) {
     if (!same(patch)) throw Error('Worker and synchronous fits disagree.');
     const restored = api.readPreset(api.vstPreset(patch));
     if (!same(restored) || !same(api.decodePatch(bytes))) throw Error('Texel preset round trip changed the patch.');
+    if (patch.version !== 1) throw Error('Default fit changed the component version.');
+
+    const stages = [];
+    const pair = await api.fitWithPreview(channels, rate, {...options, quality: 'detailed',
+      keyTime: 1, onProgress: stage => stages.push(stage)});
+    if (stages.join() !== 'analysis,training,comparison') throw Error('Missing progress from the cross-origin worker.');
+    const fitted = api.readPreset(api.vstPreset(pair.patch));
+    if (fitted.version !== 2 || fitted.keyTime !== 1 || pair.sampleRate !== rate || !fitted.detail) {
+      throw Error('The detailed layer did not survive export.');
+    }
+    const rms = audio => Math.sqrt(audio.reduce((sum, side) => sum + side.reduce((s, v) => s + v*v, 0), 0)
+      / (audio.length * audio[0].length));
+    if (!pair.fitted.every(x => x.length === source.length) || !(rms(pair.fitted) > 0) ||
+        Math.abs(rms(pair.fitted) - rms(pair.original)) > 1e-7) throw Error('Unmatched comparison.');
+    const wave = await api.exportWav(fitted, {sampleRate: rate, key: 48});
+    const reference = api.encodeWav(api.bounce(fitted, {sampleRate: rate, key: 48}), rate, {format: 'pcm24'});
+    if (wave.length !== reference.length || !wave.every((x, i) => x === reference[i]) ||
+        api.readWav(wave).duration < .5) throw Error('Worker export lost part of the stretched sound.');
 
     await import(sdk + '/texel-editor.js');
+    const waveform = document.createElement('texel-waveform');
+    document.body.append(waveform);
+    await waveform.load({frames: source.length, count: channels.length, sampleRate: rate, sample: (i, ch) => channels[ch][i]});
+    waveform.select(.02, .1, .25);
+    waveform.position(.5);
+    if (waveform.shadowRoot.querySelector('i').hidden) throw Error('Missing playback cursor.');
+    waveform.clear();
+    waveform.remove();
     const element = document.createElement('texel-editor');
     document.body.append(element);
     const editor = api.connectEditor(element);
     try {
       editor.load(restored);
       if (editor.playing !== -1 || !same(editor.patch)) throw Error('The editor failed to load the fitted patch.');
+      element.choose(59);
+      if (editor.patch.name !== api.presets[59].name) throw Error('The bank ends early.');
+      editor.load(fitted);
+      element.page(4);
+      element.set(api.parameters.indexOf('keyTime'), .5);
+      if (editor.patch.keyTime !== .5 || editor.patch.detail !== fitted.detail) throw Error('Lost the detail layer during an edit.');
     } finally {
       await editor.dispose();
       element.remove();
     }
 
     const results = [];
-    for (const [sampleRate, sound] of [[24000, api.presets[0]], [44100, restored], [48000, api.presets.find(p => p.mode === 'texture')]]) {
+    for (const [sampleRate, sound] of [[24000, api.presets[0]], [44100, restored], [48000, api.presets.find(p => p.mode === 'texture')],
+      [48000, fitted], [44100, api.presets.find(p => p.mode === 'texture' && p.version === 2)]]) {
       const key = Math.round(sound.root), velocity = sampleRate === 24000 ? 1 : .8;
       const dry = api.render(sound, {sampleRate, seconds: .15, key, velocity});
       const context = new OfflineAudioContext(2, dry[0].length, sampleRate);

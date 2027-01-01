@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: MIT
-import {createEngine} from './engine.mjs'
+import {createProcessor} from './engine.mjs'
 
 class TexelProcessor extends AudioWorkletProcessor {
   constructor({processorOptions}) {
     super()
-    this.engine = createEngine(processorOptions.patch, sampleRate)
+    this.engine = createProcessor(processorOptions.state, sampleRate)
     this.closed = false
     this.revision = 0
     if (processorOptions.start) this.engine.on(...processorOptions.start)
     this.playing = this.engine.active()
-    this.port.onmessage = ({data: {type, args, revision}}) => {
+    this.port.onmessage = ({data}) => {
+      if (!data || this.closed) return
+      const {type, args, revision} = data
       if (type === 'dispose') {
         this.closed = true
         this.port.close()
         return
       }
-      if (['on', 'off', 'reset', 'setPatch', 'set'].includes(type)) {
+      if (['on', 'off', 'reset', 'setPatch', 'set', 'bend', 'wheel', 'pressure', 'pedal'].includes(type)) {
+        if (!Array.isArray(args) || args.length > 3 || !Number.isSafeInteger(revision)) return
+        // The public port may also receive messages outside the player.
+        // A rejected replacement leaves the running engine untouched.
+        try { this.engine[type](...args) } catch { return }
         this.revision = revision
-        this.engine[type](...args)
         this.playing = this.engine.active()
+        if (!this.playing && (type === 'on' || type === 'off')) {
+          this.port.postMessage({type: 'idle', revision})
+        }
       }
     }
   }
@@ -34,4 +42,4 @@ class TexelProcessor extends AudioWorkletProcessor {
     return true
   }
 }
-registerProcessor('texel-v1', TexelProcessor)
+registerProcessor('texel-v2', TexelProcessor)

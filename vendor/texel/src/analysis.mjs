@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
+import {transform} from './fft.mjs'
+import {estimateRoot} from './root.mjs'
+
 // A partial can move independently of the fundamental. Leave diffuse energy
 // in ten stereo bands, including frames with no pitched components.
-const edges = [30, 90, 180, 350, 660, 1200, 2100, 3500, 5500, 8300, 13500]
-const turn = 2 * Math.PI
+export const edges = [30, 90, 180, 350, 660, 1200, 2100, 3500, 5500, 8300, 13500]
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x))
 
 function dynamics(left, right, rate) {
@@ -50,18 +52,8 @@ function dynamics(left, right, rate) {
   return {envelope: envelope.map(v => 0.16 * v / max), peak, decays, impulse}
 }
 
-// Put left in the real part and right in the imaginary part of one FFT.
-// Conjugate symmetry recovers both spectra, even for opposite-polarity stereo.
 function spectrum(left, right, rate, length) {
-  const bits = Math.ceil(Math.log2(2 * length)), n = 2 ** bits
-  const re = new Float64Array(n), im = new Float64Array(n), reverse = new Uint32Array(n)
-  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2)
-  for (let i = 1; i < n; i++) reverse[i] = (reverse[i >> 1] >> 1) | ((i & 1) << (bits - 1))
-  for (let i = 0; i < n / 2; i++) {
-    cos[i] = Math.cos(turn * i / n)
-    sin[i] = Math.sin(turn * i / n)
-  }
-  const window = Float64Array.from({length}, (_, i) => 0.5 - 0.5 * Math.cos(turn * (i + 0.5) / length))
+  const {re, im, n, compute} = transform(left, right, length)
   const scale = 1 / (2 * n * length * 0.375)
   const hz = rate / n, resolution = n / length
   const last = Math.min(n / 2 - 1, Math.floor(edges.at(-1) / hz))
@@ -76,28 +68,7 @@ function spectrum(left, right, rate, length) {
     for (let j = 0; j < 3; j++) dest[k + j] += bins[i * 3 + j]
   }
   return (center, pad) => {
-    const offset = Math.round(center - length / 2)
-    const start = pad ? offset : clamp(offset, 0, left.length - length)
-    re.fill(0)
-    im.fill(0)
-    for (let i = Math.max(0, -start); i < Math.min(length, left.length - start); i++) {
-      re[reverse[i]] = left[start + i] * window[i]
-      im[reverse[i]] = right[start + i] * window[i]
-    }
-    for (let half = 1; half < n; half *= 2) {
-      const step = n / (2 * half)
-      for (let base = 0; base < n; base += 2 * half) {
-        for (let i = base, j = 0; i < base + half; i++, j += step) {
-          const b = i + half
-          const u = re[b] * cos[j] - im[b] * sin[j]
-          const v = re[b] * sin[j] + im[b] * cos[j]
-          re[b] = re[i] - u
-          im[b] = im[i] - v
-          re[i] += u
-          im[i] += v
-        }
-      }
-    }
+    compute(center, pad)
     const bands = new Float64Array(30)
     let total = 0, strongest = first
     for (let k = first; k <= last; k++) {
@@ -248,27 +219,6 @@ function controls(frames, tracks) {
   return {rows, correlation, tonal: total > 0 ? 1 - (l + r) / total : 0}
 }
 
-function rootOf(tracks) {
-  if (!tracks.length) return 60
-  const tones = tracks.map(({points, energy}) => {
-    const frequencies = points.map(p => p.hz).sort((a, b) => a - b)
-    return {hz: frequencies[frequencies.length >> 1], energy}
-  })
-  let best = -1, root = tones[0].hz
-  for (const candidate of tones) {
-    if (candidate.energy < 0.02 * tones[0].energy) continue
-    let score = 0
-    for (const {hz, energy} of tones) {
-      const harmonic = Math.round(hz / candidate.hz)
-      if (harmonic >= 1 && harmonic < 20 && Math.abs(hz - harmonic * candidate.hz) < 0.014 * hz) {
-        score += energy / (1 + 0.08 * harmonic)
-      }
-    }
-    if (score > best) { root = candidate.hz; best = score }
-  }
-  return clamp(Math.round(69 + 12 * Math.log2(root / 440)), 0, 127)
-}
-
 export function analyze(left, right, rate) {
   const {envelope, peak, impulse, decays} = dynamics(left, right, rate)
   const duration = left.length / rate
@@ -310,5 +260,5 @@ export function analyze(left, right, rate) {
   const tracks = tracksOf(frames)
   const {rows, correlation, tonal} = controls(frames, tracks)
   const mode = decays || (duration < 0.25 && tonal < 0.35) ? 'hit' : tonal > 0.4 ? 'note' : 'texture'
-  return {rows, correlation, envelope, mode, root: tonal < 0.1 ? 60 : rootOf(tracks)}
+  return {rows, correlation, envelope, mode, root: tonal < 0.1 ? 60 : estimateRoot(tracks)}
 }
