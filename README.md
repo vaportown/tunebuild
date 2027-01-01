@@ -79,9 +79,23 @@ editor.load(presets[4])
 
 Hold a key to hear the Shoreline texture. Call `await editor.dispose()` when removing the editor. To play your own sound, [fit a patch](https://tune.build/texel), download the Texel JSON file, and pass the parsed object to `editor.load(patch)`.
 
-`tunebuild/texel` also provides `fit`, `render`, `vstPreset`, and `readPreset` in Node.js. The [Texel API](https://github.com/vaportown/texel) describes the three modes, file formats, and VST3 plug-in. The music and voice players do not load Texel.
+Fit a WAV in Node.js with `tunebuild/texel`. Use a recording of a single sound. Detailed fitting accepts 40 ms to 30 seconds. Both `readWav` and `fit` default to Compact, which accepts up to eight seconds.
 
-For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the controls and `texel-worker.js` for `fitAsync`. If your site sets a content security policy, allow `'wasm-unsafe-eval'` for scripts. A worker loaded across origins also needs `blob:` in `worker-src` and the SDK origin in `script-src`.
+```js
+import {readFileSync, writeFileSync} from 'node:fs'
+import {fit, readWav, vstPreset} from 'tunebuild/texel'
+
+const quality = 'detailed'
+const {channels, sampleRate} = readWav(readFileSync('chime.wav'), {quality})
+const patch = fit(channels, sampleRate, {name: 'Chime', mode: 'hit', quality})
+writeFileSync('Chime.vstpreset', vstPreset(patch), {flag: 'wx'})
+```
+
+Detailed patches require a TXL2 player. Use `compactPatch(patch)` for a TXL1 player. Conversion drops the detailed layer and effects. See [Texel](https://github.com/vaportown/texel) for editing curves, matching a mix across stems, and building the VST3 plug-in.
+
+For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the keyboard and waveform, and `texel-worker.js` for `fitAsync`, `fitWithPreview`, and `exportWav`. `fitWithPreview` returns the patch and a pair of level-matched stereo buffers. The music and voice players do not load Texel.
+
+If your site sets a content security policy, allow `'wasm-unsafe-eval'` for scripts. A worker loaded across origins also needs `blob:` in `worker-src` and the SDK origin in `script-src`.
 
 ## Put a voice in the scene
 

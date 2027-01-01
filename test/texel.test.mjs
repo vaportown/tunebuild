@@ -1,15 +1,32 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {
   classId, createEngine, decodePatch, encodePatch, encodeWav, fit, fitAsync, modes,
-  presets, readPreset, readWav, render, validatePatch, vstPreset,
+  presets, readPreset, readWav, render, validatePatch, vstPreset, compactPatch,
+  design, readDesign, parameters, fitVocoder, freezeVocoder,
 } from 'tunebuild/texel';
 
-test('the SDK and VST3 container use one TXL1 component for every factory mode', () => {
+test('the six original factory VST3 files keep their bytes and order', () => {
+  // Complete preset digests from the TXL1 SDK at e90fb7c.
+  assert.deepEqual(presets.slice(0, 6).map(p => createHash('sha256').update(vstPreset(p)).digest('hex')), [
+    'fe09e1d0595e385499b378a78622e55175d74f7fc8d1dc3c780e46e80c8cf2c2',
+    'bc743ee80213509739dfb6e3ed63698a8d31551ea24bb8e19cac4cec32ec1ce1',
+    '2ddba589d3d8ce8fae9027d415f3af8ca5ab39f72797a32313596323075c3ada',
+    '3baa696f80af6b48d4a0bbdaaa9052a0c896252af475598f69338b7c86f2a547',
+    'dea91c71da4a9a3cb7551f1e422cff1d78e02be352516bbfaeac44110cefdedd',
+    '733186244044ca9c4bc2849ddc847b91c9d3c30a5576c3c0911470ddb831814b',
+  ]);
+});
+
+test('the SDK and VST3 container use one component for every factory sound', () => {
   assert.equal(classId, '544558454C314A7D996C8D734EC251A3');
+  assert.equal(presets.length, 60);
+  assert.equal(parameters.length, 36);
   assert.deepEqual(new Set(presets.map(p => p.mode)), new Set(modes));
-  for (const patch of presets) {
+  for (const [index, patch] of presets.entries()) {
+    assert.equal(patch.version, index < 6 ? 1 : 2);
     const component = encodePatch(patch);
     const file = Buffer.from(vstPreset(patch));
     assert.equal(file.toString('ascii', 0, 4), 'VST3');
@@ -19,12 +36,34 @@ test('the SDK and VST3 container use one TXL1 component for every factory mode',
     assert.equal(file.readUInt32LE(table + 4), 1);
     assert.equal(file.toString('ascii', table + 8, table + 12), 'Comp');
     const offset = Number(file.readBigUInt64LE(table + 12));
-    assert.equal(file.toString('ascii', offset, offset + 4), 'TXL1');
+    assert.equal(file.toString('ascii', offset, offset + 4), 'TXL' + patch.version);
     assert.equal(Number(file.readBigUInt64LE(table + 20)), component.length);
     assert.deepEqual(file.subarray(offset, table), Buffer.from(component));
     assert.deepEqual(readPreset(file), patch);
     assert.deepEqual(decodePatch(component), patch);
     assert.ok(render(patch, {seconds: .08})[0].some(Boolean));
+    if (patch.version === 2) {
+      assert.deepEqual(design(readDesign(patch)), patch);
+      const compact = compactPatch(patch);
+      assert.equal(encodePatch(compact).length, 12480);
+      assert.equal(readPreset(vstPreset(compact)).version, 1);
+      component[component.length - 5] ^= 1;
+      assert.throws(() => decodePatch(component), /checksum/);
+    }
+  }
+});
+
+test('the bundled vocoder preserves a double precision sum across separate stem edits', () => {
+  const rate = 24000;
+  const a = Float64Array.from({length: rate / 4}, (_, i) => .14 * Math.sin(.11 * i));
+  const b = a.map((v, i) => i < 600 ? -v : -.97 * v + .002 * Math.sin(.34 * i));
+  const reference = render(presets[1], {sampleRate: rate, seconds: .25});
+  const profile = fitVocoder(reference, rate, {focus: 'attack'});
+  const {output, applyStem} = freezeVocoder([a.map((v, i) => v + b[i])], rate, readPreset(vstPreset(profile)));
+  const left = applyStem([a]), right = applyStem([b]);
+  for (const [ch, samples] of output.entries()) {
+    assert.ok(samples instanceof Float64Array && samples.some(Boolean));
+    assert.ok(samples.every((v, i) => Math.abs(v - left[ch][i] - right[ch][i]) < 1e-10));
   }
 });
 
@@ -34,6 +73,7 @@ test('a synthetic stereo fit survives JSON, VST3, block rendering and WAV export
   const channels = [source, source.map((x, i) => i % 7 ? -x : x)];
   const before = structuredClone(channels);
   const patch = fit(channels, rate, {name: 'Sweep', mode: 'note', seed: 7, root: 59.5});
+  assert.equal(patch.version, 1);
   assert.deepEqual(channels, before);
   assert.equal(patch.mode, 'note');
   assert.equal(patch.root, 59.5);

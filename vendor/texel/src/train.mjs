@@ -89,5 +89,10 @@ export function train(rows) {
       phase[i] += shift * 0.5 - Math.max(-0.022, Math.min(0.022, dp[i] * scale))
     }
   }
+  // The silent side of a stereo FFT can leave tiny coefficients.
+  // Flush subnormal weights before rounding to float32 so a weight
+  // cannot turn into negative zero and lose its sign in JSON.
+  const minNormal = 2 ** -126
+  best.weights = best.weights.map(x => Math.abs(x) < minNormal ? 0 : x)
   return best
 }

@@ -14,16 +14,23 @@ const ref = check ? readFileSync(join(dir, 'REVISION'), 'utf8').trim() : arg;
 if (!repo || !/^[a-f0-9]{40}$/.test(ref)) throw Error('Pass a Texel checkout and a full commit or --check.');
 const git = (...args) => execFileSync('git', ['--no-replace-objects', '-C', resolve(repo), ...args]);
 if (git('rev-parse', '--verify', ref + '^{commit}').toString().trim() !== ref) throw Error('Choose a commit.');
-const files = ['LICENSE', 'index.mjs', 'index.d.mts', 'web/editor.js',
-  ...['analysis', 'editor', 'engine', 'fit', 'live', 'patch', 'presets', 'train', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
+// Preserve relative imports between the web components, synthesizer, and bank.
+const files = ['LICENSE', 'index.mjs', 'index.d.mts', 'web/editor.js', 'web/preview.mjs', 'web/wave.js',
+  ...['air', 'analysis', 'audition', 'choir', 'compare', 'design', 'detail', 'dynamics',
+    'editor', 'engine', 'expression', 'fft', 'filterbank', 'fit', 'harmonics', 'layers',
+    'live', 'patch', 'plot', 'presets', 'project', 'residual', 'root', 'spectrum',
+    'strikes', 'texture', 'tracks', 'train', 'unison', 'vocoder', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
+  ...['drums', 'effects', 'ensembles', 'foley', 'index', 'keys', 'leads', 'machines',
+    'pads', 'recipe', 'scenes'].map(s => 'src/bank/' + s + '.mjs'),
   'src/texel-worker.js', 'src/texel-worklet.js'];
-const snapshot = new Map(files.map(name => [name.replace(/^web\//, ''), git('show', ref + ':' + name)]));
+const directories = new Set(files.map(dirname));
+const snapshot = new Map(files.map(name => [name, git('show', ref + ':' + name)]));
 snapshot.set('REVISION', Buffer.from(ref + '\n'));
 if (existsSync(dir)) {
   if (lstatSync(dir).isSymbolicLink()) throw Error('Expected a local vendor directory.');
   for (const name of readdirSync(dir, {recursive: true})) {
     const info = lstatSync(join(dir, name));
-    if (info.isSymbolicLink() || !(info.isDirectory() ? name === 'src' : snapshot.has(name))) {
+    if (info.isSymbolicLink() || !(info.isDirectory() ? directories.has(name) : info.isFile() && snapshot.has(name))) {
       throw Error('Review unexpected Texel vendor entry ' + name);
     }
   }

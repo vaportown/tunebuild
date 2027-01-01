@@ -1,2 +1,3 @@
 // SPDX-License-Identifier: MIT
-import '../vendor/texel/editor.js';
+import '../vendor/texel/web/editor.js';
+import '../vendor/texel/web/wave.js';

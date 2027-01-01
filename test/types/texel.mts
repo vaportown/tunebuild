@@ -2,6 +2,7 @@
 import {
   classId, connectEditor, createEngine, createTexel, decodePatch, encodePatch, encodeWav,
   fit, fitAsync, knobs, modes, presets, readPreset, readWav, render, validatePatch, vstPreset,
+  compactPatch, comparison, exportWav, fitWithPreview, freezeVocoder, fitVocoder, type DetailedPatch,
   type EditorConnection, type Engine, type FitOptions, type Mode, type Patch, type Player,
 } from 'tunebuild/texel';
 
@@ -11,6 +12,8 @@ export function convert(bytes: Uint8Array, mode: Mode = modes[0]): Uint8Array {
   const patch: Patch = validatePatch(fit(channels, sampleRate, options));
   const engine: Engine = createEngine(decodePatch(encodePatch(patch)), sampleRate);
   engine.on(62, .8, 123);
+  engine.bend(2, 123);
+  engine.pressure(.4, 123);
   const stereo: [Float32Array, Float32Array] = render(presets[0], {key: 64, seconds: .1, gate: .08, sampleRate});
   engine.process(...stereo);
   engine.off(62, 123);
@@ -23,6 +26,17 @@ export function convert(bytes: Uint8Array, mode: Mode = modes[0]): Uint8Array {
   // @ts-expect-error Use one of the three supported playback modes.
   fit(channels, sampleRate, {mode: 'sample'});
   return encodeWav(stereo, sampleRate);
+}
+
+export async function compare(channels: Float32Array[], sampleRate: number, signal: AbortSignal) {
+  const pair = await fitWithPreview(channels, sampleRate, {quality: 'detailed', signal, keyTime: 1});
+  const patch: DetailedPatch = pair.patch;
+  const legacy: 1 = compactPatch(patch).version;
+  const levels = freezeVocoder(channels, sampleRate, fitVocoder(channels, sampleRate, {focus: 'attack'}));
+  const pcm: Float32Array[] = levels.applyStem(channels);
+  const player = comparison({onChange: () => {}, onPosition: () => {}, onError: () => {}});
+  const wav = await exportWav(patch, {signal, format: 'pcm24', sampleRate});
+  return {listen: () => player.toggle(1, () => pair), stop: player.stop, legacy, pcm, wav};
 }
 
 export async function attach(context: AudioContext, element: HTMLElement, signal: AbortSignal, data: Float32Array) {
