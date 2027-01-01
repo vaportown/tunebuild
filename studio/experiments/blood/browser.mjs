@@ -1,0 +1,420 @@
+// Run the same pointer, sound, and file checks on each generated HTML file.
+// The browser stays offline and no speaker output reaches the audio device.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {chromium,webkit} from 'playwright-core';
+import {launchPlayback} from '../../tests/playback-browser.mjs';
+import {encodeMidi} from './project/index.mjs';
+
+function capturePlayback() {
+  window.renders=[];
+  const proto=AudioBufferSourceNode.prototype;
+  const {start,stop}=proto;
+  const sources=new WeakMap();
+  proto.start=function(...args) {
+    this.disconnect();
+    const b=this.buffer;
+    if (b.sampleRate!==44100 || b.numberOfChannels!==2) throw Error('Invalid stereo buffer.');
+    const channels=[0,1].map(i=>b.getChannelData(i).slice());
+    const render={channels,loop:this.loop,stopped:false,when:args[0]};
+    sources.set(this,render);
+    window.renders.push(render);
+    return start.apply(this,args);
+  };
+  proto.stop=function(...args) {
+    const render=sources.get(this);
+    if (render) render.stopped=true;
+    return stop.apply(this,args);
+  };
+
+  // Delay one completed render until an edit has invalidated it. Deliver the
+  // actual worker message after the edit, independent of browser timing.
+  window.Worker=class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message',event=>{
+        if (!window.holdNext) return;
+        window.holdNext=false;
+        event.stopImmediatePropagation();
+        window.releaseReply=()=>this.dispatchEvent(new MessageEvent('message',{data:event.data}));
+      });
+    }
+  };
+}
+
+async function checkLayout(page) {
+  const overflow=await page.evaluate(()=>{
+    const surface=document.getElementById('surface').getBoundingClientRect();
+    const controls=[...document.querySelectorAll('#access button')];
+    const outside=controls.filter(button=>{
+      const r=button.getBoundingClientRect();
+      return r.left<surface.left-1 || r.right>surface.right+1 ||
+        r.top<surface.top-1 || r.bottom>surface.bottom+1;
+    });
+    const opaque=controls.filter(b=>!['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(b).backgroundColor));
+    return {width:document.documentElement.scrollWidth-innerWidth,
+      outside:outside.map(b=>b.ariaLabel),opaque:opaque.map(b=>b.ariaLabel)};
+  });
+  assert.deepEqual(overflow,{width:0,outside:[],opaque:[]});
+}
+
+async function download(page,id) {
+  const [file]=await Promise.all([page.waitForEvent('download'),page.click(id)]);
+  try { return await readFile(await file.path()); }
+  finally { await file.delete(); }
+}
+
+async function confirmReplacement(page,action,discard) {
+  const dialog=page.waitForEvent('dialog').then(async d=>{
+    assert.equal(d.type(),'confirm');
+    assert.match(d.message(),/unsaved edits/);
+    if (discard) await d.accept();
+    else await d.dismiss();
+  });
+  await Promise.all([dialog,action()]);
+}
+
+async function checkMidiDrop(page,snapshot,midi) {
+  // Compare a dropped file with the same bytes imported through the picker.
+  const picked=await snapshot();
+  await page.click('#copy-bar');
+  const edited=await snapshot();
+  assert.equal(edited.bars,3);
+  async function drop(kind='one') {
+    const prevented=await page.evaluate(({bytes,kind})=>{
+      const dataTransfer=new DataTransfer();
+      if (kind==='text') dataTransfer.setData('text/plain','Studio');
+      else {
+        const data=new Uint8Array(kind==='truncated'?bytes.slice(0,5):bytes);
+        for (let i=0;i<(kind==='multiple'?2:1);i++)
+          dataTransfer.items.add(new File([data],'Part'+i+'.mid',{type:'audio/midi'}));
+      }
+      const target=document.getElementById(kind==='text'?'title':'surface');
+      return ['dragover','drop'].map(name=>!target.dispatchEvent(
+        new DragEvent(name,{dataTransfer,bubbles:true,cancelable:true})));
+    },{bytes:[...midi],kind});
+    assert.deepEqual(prevented,kind==='text'?[false,false]:[true,true]);
+  }
+  await drop('text');
+  await drop('multiple');
+  assert.match(await page.textContent('#error'),/one MIDI file/);
+  await drop('truncated');
+  await page.waitForFunction(()=>/Standard MIDI File/.test(document.getElementById('error').textContent));
+  assert.deepEqual(await snapshot(),edited);
+  await confirmReplacement(page,()=>drop(),false);
+  assert.deepEqual(await snapshot(),edited);
+  assert.ok(await page.isEnabled('#undo'));
+  await confirmReplacement(page,()=>drop(),true);
+  await page.waitForFunction(()=>tuneStudio.snapshot().bars===2);
+  assert.deepEqual(await snapshot(),picked);
+  assert.equal(await page.textContent('#error'),'');
+  assert.ok(await page.isDisabled('#undo'));
+  assert.ok(await page.evaluate(()=>tuneStudio.dirty()));
+}
+
+async function arrangement(page,snapshot,click) {
+  const one=await snapshot();
+  await page.click('#insert-bar');
+  const two=await snapshot();
+  assert.equal(two.bars,2);
+  assert.equal(two.version,2);
+  assert.equal(await page.inputValue('#bar'),'1');
+  assert.ok(two.tracks.every(t=>t.notes.slice(16).every(k=>k===-1)));
+  await page.click('#previous-bar');
+  await page.click('#copy-bar');
+  const three=await snapshot();
+  assert.equal(three.bars,3);
+  assert.equal(three.tracks[3].notes[16],one.tracks[3].notes[0]);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),two);
+  await page.click('#redo');
+  assert.deepEqual(await snapshot(),three);
+  await page.click('#next-bar');
+  await click('Track 4 step 1');
+  assert.equal((await snapshot()).tracks[3].notes[32],one.tracks[3].notes[0]);
+  await page.click('#clear');
+  assert.deepEqual(await snapshot(),three);
+  await page.selectOption('#bar','1');
+  await page.click('#delete-bar');
+  assert.deepEqual(await snapshot(),two);
+  await page.getByRole('button',{name:'Go to bar 1',exact:true}).click();
+  await page.fill('#bpm','137');
+  await page.locator('#bpm').blur();
+  const project=await snapshot();
+  await checkLayout(page);
+
+  // The first two bars and loop pickup have different sample offsets. A
+  // second start at a rounded nominal length would drift with each repeat.
+  const n=await page.evaluate(()=>renders.length);
+  await page.click('#play');
+  await page.waitForFunction(n=>renders.length>=n+3 || document.getElementById('error').textContent,n);
+  assert.equal(await page.textContent('#error'),'');
+  const scheduled=await page.evaluate(n=>renders.slice(n,n+3).map(r=>({
+    frames:r.channels[0].length,offset:Math.round((r.when-renders[n].when)*44100),
+  })),n);
+  assert.deepEqual(scheduled,[{frames:77255,offset:0},{frames:77256,offset:77255},{frames:77255,offset:154511}]);
+  await page.click('#loop');
+  assert.ok(await page.evaluate(n=>renders[n+2].stopped,n));
+  await page.waitForFunction(()=>document.getElementById('bar').value==='1');
+  await page.click('#play');
+  assert.ok(await page.evaluate(n=>renders[n+1].stopped,n));
+  const saved=await download(page,'#save');
+  assert.deepEqual(JSON.parse(saved),project);
+  await page.click('#confirm-copy');
+  const midi=await download(page,'#midi');
+  assert.deepEqual(midi,Buffer.from(encodeMidi(project)));
+  const wav=await download(page,'#wav');
+  assert.equal(wav.length,44+154511*4);
+  assert.equal(wav.readUInt32LE(40),154511*4);
+
+  await page.click('#new');
+  await page.setInputFiles('#project-file',{name:'Long.tune.json',mimeType:'application/json',buffer:saved});
+  await page.waitForFunction(()=>tuneStudio.snapshot().bars===2);
+  assert.deepEqual(await snapshot(),project);
+  await page.setInputFiles('#midi-file',{name:'Control.mid',mimeType:'audio/midi',buffer:midi});
+  await page.waitForFunction(()=>tuneStudio.dirty() || document.getElementById('error').textContent);
+  assert.equal(await page.textContent('#error'),'');
+  assert.equal((await snapshot()).bars,2);
+  assert.match(await page.textContent('#midi-detail'),/Imported 1 note/);
+  assert.equal(await page.textContent('#storage'),'Unsaved edits');
+  await checkMidiDrop(page,snapshot,midi);
+  assert.ok(await page.evaluate(()=>tuneStudio.command('nextBar')));
+  assert.ok(await page.evaluate(()=>tuneStudio.noteOn(60,100,0)));
+  assert.equal((await snapshot()).tracks[0].notes[16],60);
+  assert.ok(await page.evaluate(()=>tuneStudio.command('undo')));
+  assert.equal((await snapshot()).tracks[0].notes[16],-1);
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p) && !tuneStudio.dirty(),project));
+  assert.ok(await page.evaluate(()=>tuneStudio.recovered() && tuneStudio.dirty()));
+  await checkLayout(page);
+}
+
+async function studio(page,url,width) {
+  const errors=[];
+  page.setDefaultTimeout(10000);
+  page.on('pageerror',err=>errors.push(err.message));
+  page.on('request',request=>{
+    if (!/^(file|blob|data):/.test(request.url())) errors.push('Network request '+request.url());
+  });
+  await page.addInitScript(capturePlayback);
+  await page.goto(url);
+  await page.waitForFunction(()=>window.tuneStudio && document.querySelector('#access button') ||
+    document.querySelector('#error').textContent);
+  assert.equal(await page.textContent('#error'),'');
+  const snapshot=()=>page.evaluate(()=>tuneStudio.snapshot());
+  const initial=await snapshot();
+  const texel=initial.tracks[3].instrument==='texel';
+  assert.equal(initial.tracks[0].notes[0],60);
+  assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
+  await checkLayout(page);
+
+  // The pinned Blood host positions transparent buttons over its canvas.
+  // Move a pointer to the actual control for both button and slider tests.
+  async function box(name) {
+    const button=page.locator('#access').getByRole('button',{name,exact:true});
+    await button.scrollIntoViewIfNeeded();
+    const b=await button.boundingBox();
+    assert.ok(b && b.width>0 && b.x>=0 && b.x+b.width<=width+1,name);
+    return b;
+  }
+  async function click(name) {
+    const b=await box(name);
+    await page.mouse.click(b.x+b.width/2,b.y+b.height/2);
+  }
+  async function play(id) {
+    const n=await page.evaluate(()=>{tuneStudio.stop();return renders.length;});
+    await page.click(id);
+    await page.waitForFunction(n=>renders.length>n || document.querySelector('#error').textContent,n);
+    assert.equal(await page.textContent('#error'),'');
+    const frames=id==='#play'?88200:28665;
+    assert.ok(await page.evaluate(({n,frames})=>renders[n].channels.every(ch=>
+      ch.length===frames && ch.every(Number.isFinite) && ch.some(x=>Math.abs(x)>.001)),{n,frames}));
+    return n;
+  }
+
+  await page.fill('#title','Test');
+  await page.locator('#title').pressSequentially(' project');
+  assert.equal((await snapshot()).title,'Test project');
+  await page.locator('#title').blur();
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+  assert.ok(await page.isDisabled('#undo'));
+  const before=await play('#audition');
+  await click('+1');
+  assert.equal((await snapshot()).tracks[0].notes[0],61);
+  const raised=await play('#audition');
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+  const restored=await play('#audition');
+  assert.deepEqual(await page.evaluate(([a,b,c])=>{
+    const same=(i,j)=>renders[i].channels.map((ch,k)=>ch.every((x,s)=>x===renders[j].channels[k][s]));
+    return [same(a,b),same(a,c)];
+  },[before,raised,restored]),[[false,false],[true,true]]);
+
+  const pitch=await box('Pitch');
+  const y=pitch.y+pitch.height/2;
+  await page.mouse.move(pitch.x+pitch.width/2,y);
+  await page.mouse.down();
+  await page.mouse.move(pitch.x+pitch.width-2,y,{steps:6});
+  await page.mouse.up();
+  assert.equal((await snapshot()).tracks[0].transpose,12);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+
+  if (width===320) await click('9–16 ›');
+  await click('Track 2 step 16');
+  assert.equal((await snapshot()).tracks[1].notes[15],36);
+  await click('Clear');
+  assert.deepEqual(await snapshot(),initial);
+  if (width===320) await click('‹ 1–8');
+  await click('Track 1 step 1');
+  const count=await page.evaluate(()=>{tuneStudio.stop();window.holdNext=true;return renders.length;});
+  await page.click('#audition');
+  await page.waitForFunction(()=>window.releaseReply);
+  assert.equal(await page.evaluate(()=>renders.length),count);
+  await click('+1');
+  await page.evaluate(()=>releaseReply());
+  assert.equal(await page.evaluate(()=>renders.length),count);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+
+  // Selection alone can change while an audition is rendering.
+  await page.evaluate(()=>{window.releaseReply=null;window.holdNext=true;});
+  await page.click('#audition');
+  await page.waitForFunction(()=>window.releaseReply);
+  await click('Select track 2 Sub bass');
+  await page.evaluate(()=>releaseReply());
+  assert.equal(await page.evaluate(()=>renders.length),count);
+  assert.ok(await page.isDisabled('#audition'));
+  await click('Select track 1 Keys');
+
+  await click('Mute track 1');
+  await click('Select track 4 '+(texel?'Texel':'Keys'));
+  assert.equal(await page.inputValue('#instrument-choice'),texel?'texel':'epiano');
+  if (texel) {
+    await page.selectOption('#instrument-choice','kit');
+    assert.ok(await page.isHidden('#patches'));
+    await page.selectOption('#instrument-choice','texel');
+    await page.selectOption('#bank','1');
+    assert.equal((await snapshot()).tracks[3].preset,1);
+    const preset=await download(page,'#preset');
+    assert.equal(preset.toString('ascii',0,4),'VST3');
+    await page.selectOption('#bank','0');
+    await page.setInputFiles('#patch-file',{name:'Control.vstpreset',mimeType:'application/octet-stream',buffer:preset});
+    await page.waitForFunction(()=>document.getElementById('bank').value==='custom');
+    const track=(await snapshot()).tracks[3];
+    assert.equal(track.instrument,'texel');
+    assert.ok(track.patch.name.length);
+    assert.deepEqual(await download(page,'#preset'),preset);
+  } else {
+    const unavailable=await snapshot();
+    unavailable.tracks[3].instrument='texel';
+    await assert.rejects(page.evaluate(p=>tuneStudio.load(p),unavailable),/Texel/);
+    await page.selectOption('#instrument-choice','bass');
+    assert.ok(await page.isHidden('#patches'));
+  }
+  await click('Track 4 step 1');
+  const project=await snapshot();
+  assert.equal(project.tracks[0].muted,true);
+  assert.equal(project.tracks[3].notes[0],texel?60:36);
+  await checkLayout(page);
+  const bar=await play('#play');
+  assert.equal(await page.evaluate(i=>renders[i].loop,bar),true);
+  await click('Select track 1 Keys');
+  assert.equal(await page.evaluate(i=>renders[i].stopped,bar),false);
+  await click('Select track 4 '+(texel?'Texel':'Sub bass'));
+  await page.waitForFunction(()=>document.querySelector('#clock').textContent!=='1.01');
+  await page.click('#play');
+  assert.equal(await page.evaluate(i=>renders[i].stopped,bar),true);
+
+  const invalid=structuredClone(project);
+  invalid.tracks[3].notes[15]=200;
+  await assert.rejects(page.evaluate(p=>tuneStudio.load(p),invalid),/Invalid TuneBuild/);
+  assert.deepEqual(await snapshot(),project);
+  // A requested browser download can be blocked or cancelled. Neither
+  // event is a successful write that would allow silent replacement.
+  await page.evaluate(()=>{
+    function block(event) {
+      if (!event.target.closest('a[download]')) return;
+      event.preventDefault();
+      document.removeEventListener('click',block,true);
+    }
+    document.addEventListener('click',block,true);
+  });
+  await page.click('#save');
+  assert.equal(await page.textContent('#storage'),'Unsaved edits');
+  await confirmReplacement(page,()=>page.click('#new'),false);
+  assert.deepEqual(await snapshot(),project);
+  const saved=await download(page,'#save');
+  assert.deepEqual(JSON.parse(saved),project);
+  await page.click('#confirm-copy');
+  assert.equal(await page.textContent('#storage'),'Local project');
+  assert.deepEqual(await download(page,'#midi'),Buffer.from(encodeMidi(project)));
+  const wav=await download(page,'#wav');
+  assert.equal(wav.toString('ascii',0,4),'RIFF');
+  assert.equal(wav.readUInt16LE(22),2);
+  assert.equal(wav.readUInt32LE(24),44100);
+  assert.equal(wav.readUInt16LE(34),16);
+  assert.equal(wav.length,44+88200*4);
+  const sample=await page.evaluate(i=>renders[i].channels.map(ch=>Array.from(ch.slice(0,4096))),bar);
+  // The site's 16-bit encoder applies triangular dither before rounding.
+  for (const [side,channel] of sample.entries()) for (let i=0;i<channel.length;i++)
+    assert.ok(Math.abs(wav.readInt16LE(44+i*4+side*2)-channel[i]*32767)<2);
+
+  await page.fill('#bpm','97');
+  await page.locator('#bpm').blur();
+  assert.equal((await snapshot()).bpm,97);
+  const open=()=>page.setInputFiles('#project-file',{name:'Control.tune.json',mimeType:'application/json',buffer:saved});
+  const newProject=()=>page.click('#new');
+  const edited=await snapshot();
+  for (const action of [newProject,open]) {
+    await confirmReplacement(page,action,false);
+    assert.deepEqual(await snapshot(),edited);
+    assert.ok(await page.isEnabled('#undo'));
+  }
+  await confirmReplacement(page,open,true);
+  await page.waitForFunction(()=>tuneStudio.snapshot().bpm===120);
+  assert.deepEqual(await snapshot(),project);
+  assert.ok(await page.isDisabled('#undo'));
+  assert.equal(await page.textContent('#voice'),'Track 1');
+  assert.equal(await page.textContent('#storage'),'Local project');
+  await click('Mute track 1');
+  await confirmReplacement(page,newProject,true);
+  assert.deepEqual(await snapshot(),initial);
+  assert.ok(await page.isDisabled('#undo'));
+  assert.equal(await page.evaluate(p=>tuneStudio.load(p),project),true);
+  assert.deepEqual(await snapshot(),project);
+  await click('Select track 4 '+(texel?'Texel':'Sub bass'));
+  await arrangement(page,snapshot,click);
+  await click('Select track 4 '+(texel?'Texel':'Sub bass'));
+  assert.equal(await page.textContent('#error'),'');
+  await checkLayout(page);
+  assert.deepEqual(errors,[]);
+  return texel?'texel':'core';
+}
+
+const files=process.argv.slice(2).map(path=>pathToFileURL(resolve(path)));
+if (!files.length) files.push(new URL('./panel.html',import.meta.url));
+for (const engine of [chromium,webkit]) {
+  const browser=await launchPlayback(engine);
+  try {
+    for (const width of [320,1100]) {
+      const builds=new Set();
+      for (const file of files) {
+        const page=await browser.newPage({viewport:{width,height:900},offline:true,reducedMotion:'reduce'});
+        try {
+          const build=await studio(page,file.href,width);
+          builds.add(build);
+          if (process.env.SHOTS) await page.screenshot({
+            path:join(process.env.SHOTS,[engine.name(),build,width].join('-')+'.png'),fullPage:true});
+          console.log(engine.name(),width,build,'offline arrangement, loop scheduling, undo, MIDI picker and drop, WAV, and file round trip passed');
+        } catch (err) {
+          console.error(engine.name(),width,file.pathname,await page.textContent('#sound'),await page.textContent('#error'));
+          throw err;
+        } finally {await page.close();}
+      }
+      if (files.length===2) assert.equal(builds.size,2,'Pass one Texel and one core build.');
+    }
+  } finally {await browser.close();}
+}

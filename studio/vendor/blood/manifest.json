@@ -1,0 +1,14 @@
+{
+  "compiler": "0.0.29",
+  "sources": {
+    "bridge.blood": "546a427b78e389b4cc899233e1cf5c8dae887553b8e0ce3ee4ced0bd6dd7ab6d",
+    "hosts.blood": "be667ca1dd31e9a65f384fa5b72e317ea912e7fcbbb28f578894173099b8e8b6",
+    "main.blood": "c9e1270e623c6f9354ac9bb5b5a6c0bde1f65255b9454b1df5aa2888367c9b6f",
+    "package.blood": "f03040d56479c339cddb1ff69b04112d7db5af2e48b6b8217d7331acfec39976",
+    "package.lock": "1e488cf55e731637cbc9dd188761295b63a192d9ed595ce246e4312c17032585",
+    "panel.blood": "eb1a194112e86300a05f61ee7b447f2ff792ea13bfc24b5e5dc1b3e696d380bc",
+    "web.blood": "0286c358947dc2c6970317f7c04b96a5a5d387a9e947d4af407e5d335646074f"
+  },
+  "panel": "845c13085e700b5f36acee9ed5c9a369c417e20b17ba8a4f3173c1952884d6e3",
+  "host": "08f87907da4842fd5c14adddb7b4251c8900e60637a3fb17e255923c8f553c3a"
+}

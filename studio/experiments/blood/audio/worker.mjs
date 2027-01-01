@@ -1,0 +1,18 @@
+import texel from 'studio-texel';
+import {renderBlocks} from './mix.mjs';
+
+let song;
+self.onmessage=({data})=>{
+  const {id,project,soloStep,soloTrack}=data;
+  try {
+    if (!data.next) song=renderBlocks(project,{texel,soloStep,soloTrack});
+    const mix=song?.next().value;
+    if (!mix) throw Error('The song has ended.');
+    if (data.last) song=undefined;
+    self.postMessage({id,mix},[mix.left.buffer,mix.right.buffer]);
+  } catch (error) {
+    song=undefined;
+    const message=error instanceof Error?error.message.slice(0,160):'';
+    self.postMessage({id,error:message||'Could not render this selection.'});
+  }
+};

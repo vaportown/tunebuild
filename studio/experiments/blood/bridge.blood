@@ -1,0 +1,89 @@
+namespace panel
+
+// 4 header words and 4 tracks of 6 settings + 16 notes. The ABI never
+// exposes object pointers, file names, clip audio or model data to the UI.
+const WORDS: u64 = 92u64
+
+fn unpack(input: [i32]) -> Option<State> {
+    if input.len() != WORDS { return .None }
+    if input[0] < 0 || input[0] >= 4 || input[1] < 0 || input[1] >= 16 { return .None }
+    let next = State { lane: input[0].to_u64(), step: input[1].to_u64() }
+    for i in 0u64..4u64 {
+        let at = 4u64 + 22u64*i
+        let t = Track { sound: input[at], muted: input[at+1] == 1, level: input[at+2],
+            transpose: input[at+3], color: input[at+4], motion: input[at+5] }
+        if t.sound < 0 || t.sound > 3 || input[at+1] < 0 || input[at+1] > 1 ||
+            t.level < 0 || t.level > 100 || t.transpose < -12 || t.transpose > 12 ||
+            t.color < 0 || t.color > 100 || t.motion < 0 || t.motion > 100 { return .None }
+        for j in 0u64..16u64 {
+            let note = input[at+6+j]
+            if note != -1 && (note < 36 || note > 84) { return .None }
+            t.notes[j] = note
+        }
+        next.tracks[i] = t
+    }
+    .Some(next)
+}
+
+@export("studio_load")
+pub fn studio_load(id: u64, input: [i32]) -> bool {
+    let .Some(state) = unpack(input) else { return false }
+    std.hot.try_with_box_mut<Session, bool>(id, |mut s| {
+        let head = s.state.head
+        s.state = state
+        s.state.head = head
+        s.view.win.invalidate()
+        true
+    }) ?? false
+}
+
+@export("studio_read")
+pub fn studio_read(id: u64, mut out: [i32]) -> bool {
+    if out.len() != WORDS { return false }
+    let .Some(pair) = std.hot.try_with_box<Session, (State, bool)>(id, |s| { (s.state, s.view.win.is_dragging()) }) else { return false }
+    let (state, drag) = pair
+    out[0] = state.lane.to_i32()
+    out[1] = state.step.to_i32()
+    out[2] = state.revision.to_i32()
+    out[3] = if drag { 1 } else { 0 }
+    for i in 0u64..4u64 {
+        let at = 4u64 + 22u64*i
+        let t = state.tracks[i]
+        out[at] = t.sound
+        out[at+1] = if t.muted { 1 } else { 0 }
+        out[at+2] = t.level
+        out[at+3] = t.transpose
+        out[at+4] = t.color
+        out[at+5] = t.motion
+        for j in 0u64..16u64 { out[at+6+j] = t.notes[j] }
+    }
+    true
+}
+
+@export("studio_head")
+pub fn studio_head(id: u64, step: i32) -> bool {
+    if step < -1 || step >= 16 { return false }
+    std.hot.try_with_box_mut<Session, bool>(id, |mut s| {
+        s.state.head = step
+        s.view.win.invalidate()
+        true
+    }) ?? false
+}
+
+test "a malformed host update leaves the document and a second view untouched" {
+    let a = open_surface(320.0, 440.0, true)
+    let b = open_surface(960.0, 440.0, false)
+    let data: [i32; 92] = [0; 92]
+    assert studio_read(a, mut data) && data[10] == 60
+    data[10] = 83
+    assert studio_load(a, data)
+    data[10] = 38
+    data[91] = 200
+    assert !studio_load(a, data)
+    assert studio_read(a, mut data) && data[10] == 83
+    assert studio_head(a, 15) && !studio_head(a, 16)
+    close_surface(a)
+    assert !studio_read(a, mut data)
+    assert studio_read(b, mut data) && data[10] == 60
+    close_surface(b)
+}

@@ -1,0 +1,5 @@
+namespace panel
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("TuneBuild", 960.0, 440.0, initial(), draw, on) }
+}

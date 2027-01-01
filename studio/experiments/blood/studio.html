@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; worker-src blob:">
+<title>TuneBuild Studio</title>
+<style>
+:root{color-scheme:dark;--ink:#eff2f6;--quiet:#a5acbb;--line:#30343f;--panel:#171a21;--accent:#5cdbb8;font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#0f1116;min-height:100svh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:1136px;margin:0 auto;padding:20px 28px 32px}
+header,nav,section,footer,.row,label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;gap:14px;padding:0 0 20px}
+h1{font-size:19px;letter-spacing:-.65px;margin:0;font-weight:660}
+.mark{width:28px;height:28px;display:flex;gap:3px;align-items:center;justify-content:center;border-radius:8px;background:var(--accent)}
+.mark i{width:3px;border-radius:4px;background:#15252b;height:9px}.mark i:nth-child(2){height:17px}.mark i:nth-child(3){height:13px}
+/* Blood owns the invisible controls over its canvas, outside these containers. */
+:where(header,section) :is(button,select,input){font:inherit;color:inherit;background:#282c35;border:1px solid transparent;border-radius:7px;height:36px;padding:0 13px;min-width:0;max-width:100%}
+:where(header,section) :is(button,select){cursor:pointer;font-weight:550;white-space:nowrap}
+:where(header,section) :is(button:hover:enabled,select:hover){background:#353a46}
+:where(header,section) button:disabled{opacity:.44;cursor:default}
+:where(header,section) :is(button:focus-visible,input:focus,select:focus){outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none!important}input{background:#101319;border-color:var(--line)}
+button.primary,button.primary:hover:enabled{background:var(--accent);color:#0a2b23;font-weight:670}
+.faint{background:transparent;color:var(--quiet);border-color:var(--line)}
+#title{border:none;background:transparent;font-size:16px;padding:0 8px;width:min(30vw,280px)}
+#identity{gap:9px}#identity hr{margin:0 1px;border:0;border-left:1px solid #434755;height:20px}
+#transport{gap:14px;background:#1d2028;border:1px solid var(--line);border-radius:13px 13px 0 0;padding:17px 21px}
+#loop[aria-pressed=true]{color:var(--accent);background:#223a36}
+#clock{font:600 21px ui-monospace,monospace;letter-spacing:.06em;color:#dce0e9;min-width:60px;text-align:center}
+#bpm{font-variant-numeric:tabular-nums;width:74px;padding:0 8px;font-size:15px;font-weight:600}
+label,#storage,footer{color:var(--quiet);font-size:13px}label>select,label>input{color:var(--ink);font-size:14px}
+#play{min-width:88px}#play.playing{background:#f4c16b}
+#meter{height:26px;max-width:210px;min-width:56px;flex:1}
+#edit{margin-left:auto}
+#arrange{padding:13px 22px;background:#171a21;border:1px solid var(--line);border-top:none;gap:12px;justify-content:space-between}
+#arrange .row{gap:6px}
+#arrange button,#arrange select{height:32px;padding:0 10px;font-size:13px}
+#arrange #bar{font-variant-numeric:tabular-nums;min-width:85px}
+#arrange #previous-bar,#arrange #next-bar{font-size:20px;line-height:1;width:34px;padding:0}
+#ribbon{width:100%;display:flex;overflow:auto;gap:5px;scrollbar-width:thin;padding-bottom:3px}
+#ribbon button{flex:1;min-width:94px;display:flex;align-items:center;gap:8px;color:var(--quiet);padding:0 8px;font-size:12px;font-variant-numeric:tabular-nums}
+#ribbon button[aria-current=true]{border-color:var(--accent);color:var(--accent);background:#20302f}
+#ribbon canvas{flex:1;min-width:0;height:16px}
+#arrange #duration{color:var(--quiet);font-variant-numeric:tabular-nums;font-size:13px}
+#midi-info{border:1px solid var(--line);border-radius:9px;color:var(--quiet);font-size:13px;padding:10px 12px;margin:0 0 14px}
+#midi-info span{flex:1;min-width:180px}
+#import-midi.prompt{border-color:var(--accent);color:var(--accent)}
+#editor{background:var(--panel);border:1px solid var(--line);border-top:0;border-radius:0 0 13px 13px;padding:19px 22px 16px}
+#surface{height:354px;touch-action:none;background:var(--panel)}
+#surface.texel{height:415px}
+#instrument{margin-top:13px;padding:15px 0 0;border-top:1px solid var(--line);gap:14px}
+#instrument:before{content:"";width:4px;height:25px;border-radius:6px;background:var(--lane,var(--accent))}
+#voice{font-weight:650;font-size:15px}#bank{max-width:220px}
+#files{margin-top:15px;gap:9px}
+#sound{font-size:13px;color:var(--quiet);flex:1;min-width:160px;overflow-wrap:anywhere}
+#error{color:#ffaaa4;display:block;font-size:13px;padding:10px 0;overflow-wrap:anywhere}
+footer{line-height:1.6;border-top:1px solid #262a33;margin-top:20px;padding-top:14px;justify-content:space-between}
+#storage:before{content:"";display:inline-block;border-radius:50%;height:7px;width:7px;margin:0 7px 1px 0;background:var(--accent)}
+#storage.unsaved:before{background:#f6c989}
+#copy-notice{margin:0 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;justify-content:space-between;background:var(--panel)}
+#copy-notice span{flex:1;min-width:160px;font-size:13px}
+@media(max-width:780px){
+main{padding:14px 12px}header{padding-bottom:14px;gap:8px}header nav{gap:6px}
+#editor{padding:12px 10px 14px}#transport{padding:12px 10px;gap:9px}
+#arrange{padding:12px 10px;gap:9px}
+#title{width:min(40vw,220px)}#instrument{gap:8px}#meter{display:none}
+#sound{flex-basis:100%}#files,footer{gap:8px;margin-top:12px}
+:where(header,section) :is(button,select){font-size:13px;padding:0 10px}#bank{max-width:160px}
+}
+@media(max-width:490px){
+main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{flex:1}
+#transport{gap:8px}#editor{padding:12px 6px}#clock{font-size:17px;min-width:46px}#play{min-width:68px}
+#arrange{padding:9px 6px;gap:8px}
+#arrange button{padding:0 9px}
+#ribbon button{min-width:88px}
+#edit{margin-left:0}#bpm{width:56px;padding:0 4px}label{gap:5px}#transport label{margin-left:auto}
+#instrument:before{height:23px}#files,footer{padding:5px}#storage{font-size:12px}
+#patches{width:100%}#bank{max-width:150px}
+}
+</style>
+<main>
+<header>
+<div class="row" id="identity"><span class="mark"><i></i><i></i><i></i></span><h1>TuneBuild</h1><hr>
+<input id="title" aria-label="Project name" maxlength="96" value="Untitled"></div>
+<nav><span id="storage">Local project</span><button class="faint" id="new">New</button><button id="open">Open</button><button id="save">Save</button></nav>
+</header>
+<section hidden id="midi-info"><span id="midi-detail"></span><button id="dismiss-info">Dismiss</button></section>
+<section hidden id="copy-notice">
+<span>Check your downloads. Confirm once you have the project file to clear the unsaved edits warning.</span>
+<button id="confirm-copy">I saved a copy</button></section>
+<section id="transport">
+<div class="row"><button class="primary" id="play" disabled>▶ Play</button><button id="loop" aria-pressed="true">Loop</button></div>
+<span id="clock">1.01</span><label><input id="bpm" type="number" min="60" max="180" step="1" value="120" aria-label="Tempo">bpm</label>
+<canvas id="meter" width="440" height="52"></canvas>
+<div class="row" id="edit"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="audition" disabled>Audition</button></div>
+</section>
+<section id="arrange" aria-label="Arrangement">
+<div class="row"><button id="previous-bar" aria-label="Previous bar">‹</button>
+<label>Bar <select id="bar"></select></label><button id="next-bar" aria-label="Next bar">›</button>
+<span id="duration"></span></div>
+<div class="row"><button id="insert-bar" title="Insert an empty bar after this bar">+ Insert bar</button>
+<button id="copy-bar" title="Duplicate this bar and all four tracks">Copy bar</button>
+<button id="delete-bar" class="faint" title="Remove this bar and all four tracks">Delete bar</button></div>
+<div id="ribbon" role="group" aria-label="Song overview" hidden></div>
+</section>
+<div id="editor">
+<div id="surface"><canvas id="back"></canvas><canvas id="labels"></canvas><div id="access"></div></div>
+<section id="instrument">
+<span id="voice">Track 1</span>
+<select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
+<div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
+<button id="import">Load patch</button><button id="preset">Save patch</button></div>
+<button id="duplicate" class="faint" title="Repeat the first eight steps on this track in the current bar">Copy first 8</button>
+<button class="faint" id="clear" title="Clear this track in the current bar">Clear 16 steps</button>
+</section>
+</div>
+<section id="files"><output id="sound">Loading the studio…</output>
+<button id="import-midi">Import MIDI</button><button id="midi">Export MIDI</button><button id="wav">Export WAV</button></section>
+<output id="error" hidden></output>
+<footer><span>Tap a step to add or select a note. Use M to mute a track.</span><span>16 steps per bar · 4/4</span></footer>
+<input hidden id="project-file" type="file" accept=".json,application/json">
+<input hidden id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+<input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.vstpreset,application/json,application/octet-stream">
+</main>
+<!-- studio -->
+</html>

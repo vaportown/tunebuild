@@ -1,0 +1,47 @@
+namespace panel
+
+test "a desktop activation moves a note in both directions" {
+    let s = initial()
+    let w = ui.Scene.open<Msg>(512, 960.0, 440.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let group = ui.key("root").child("edit")
+    w.input_with(mut s, .Activate { id: group.child("up") }, draw, on)
+    assert s.tracks[0u64].notes[0u64] == 61
+    w.input_with(mut s, .Activate { id: group.child("down") }, draw, on)
+    assert s.tracks[0u64].notes[0u64] == 60
+    assert s.tracks[0u64].transpose == 0
+}
+
+fn touch(kind: u32, x: f32, y: f32, t_ns: u64) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind, mods: 0u32, a: (16.0*x).to_i32(), b: (16.0*y).to_i32(), t_ns }
+}
+
+test "iOS touch routing can edit a note and scrub transpose independently" {
+    provide { ui.WindowHost } {
+        let s = initial()
+        let screen = ui.ios.Surface.new<Msg>(512, .Dark)
+        screen.window.prefer(.Instant)
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_RESIZE, 320.0, 440.0, 1), draw, on)
+        screen.frame_with(s, 0u64, draw)
+        let root = ui.key("root")
+        let button = screen.window.rect_of(root.child("edit").child("up")) ?? ui.Rect.zero()
+        assert button.w > 0.0 && button.x + button.w <= 320.0
+        let x = button.x + button.w / 2.0
+        let y = button.y + button.h / 2.0
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_DOWN, x, y, 2), draw, on)
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_UP, x, y, 3), draw, on)
+        screen.frame_with(s, 0u64, draw)
+        assert s.tracks[0u64].notes[0u64] == 61
+        let knob = screen.window.rect_of(root.child("mix").child("tune").child("slider").child("action")) ?? ui.Rect.zero()
+        assert knob.w > 100.0 && knob.x + knob.w <= 320.0
+        let cy = knob.y + knob.h / 2.0
+        let end = knob.x + knob.w - 1.0
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_DOWN, knob.x + knob.w / 2.0, cy, 4), draw, on)
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_MOVE, end, cy, 5), draw, on)
+        ui.ios.route_with(mut screen.window, mut s, touch(ui.engine.EV_UP, end, cy, 6), draw, on)
+        assert s.tracks[0u64].transpose == 12
+        assert s.tracks[0u64].notes[0u64] == 61
+        assert !screen.window.is_dragging()
+    }
+}
