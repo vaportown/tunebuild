@@ -81,6 +81,9 @@ export type Stereo64 = [Float64Array, Float64Array]
 export type VocoderInput = readonly Float32Array[] | readonly Float64Array[]
 export function extractNoise(channels: VocoderInput, sampleRate: number,
   options?: NoiseOptions): {patch: DetailedPatch, gain: number}
+/** Compare aligned, level-matched signals. A fully covered range returns null. */
+export function fitNoiseLayer(reference: VocoderInput, mix: VocoderInput, sampleRate: number,
+  options?: NoiseOptions): {patch: DetailedPatch, gain: number} | null
 export function fitVocoder(channels: VocoderInput, sampleRate: number,
   options?: Partial<Pick<Sound,'name'|'seed'>> & {focus?: 'full'|'bass'|'mid'|'treble'|'attack'}): DetailedPatch
 type VocoderOutput<T> = T extends readonly Float64Array[] ? Stereo64 : Stereo

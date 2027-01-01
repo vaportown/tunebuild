@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {
   classId, createEngine, decodePatch, encodePatch, encodeWav, fit, fitAsync, modes,
   presets, readPreset, readWav, render, validatePatch, vstPreset, compactPatch,
-  design, readDesign, parameters, fitVocoder, freezeVocoder,
+  design, readDesign, parameters, fitVocoder, freezeVocoder, fitNoiseLayer,
 } from 'tunebuild/texel';
 
 test('the six original factory VST3 files keep their bytes and order', () => {
@@ -65,6 +65,25 @@ test('the bundled vocoder preserves a double precision sum across separate stem 
     assert.ok(samples instanceof Float64Array && samples.some(Boolean));
     assert.ok(samples.every((v, i) => Math.abs(v - left[ch][i] - right[ch][i]) < 1e-10));
   }
+});
+
+test('an aligned mix can supply part or all of a texture', () => {
+  const rate = 16000;
+  const a = Float64Array.from({length: rate / 4}, (_, i) => (i % 2 ? -.2 : .2) * Math.cos(.037 * i));
+  const range = {low: 7800, high: 8000};
+  assert.equal(fitNoiseLayer([a], [a], rate, range), null);
+  assert.throws(() => fitNoiseLayer([a], [a.subarray(1)], rate, range), /length/);
+  const body = a.map((v, i) => i < a.length / 2 ? v : 0);
+  const {patch, gain} = fitNoiseLayer([a], [body], rate, range);
+  const layer = readPreset(vstPreset(patch));
+  assert.equal(layer.version, 2);
+  // The 7.8 to 8 kHz range exceeds the playback filter at the input
+  // rate. The preset keeps the full band for a 48 kHz project.
+  const [added] = render(layer, {sampleRate: 48000});
+  assert.equal(added.length, 12000);
+  const power = p => p.reduce((sum, v) => sum + (gain * v) ** 2, 0);
+  assert.ok(power(added.subarray(9000)) > 1);
+  assert.ok(power(added.subarray(0, 3000)) < .0001);
 });
 
 test('a synthetic stereo fit survives JSON, VST3, block rendering and WAV export', () => {

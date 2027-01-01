@@ -2,7 +2,7 @@
 import {
   classId, connectEditor, createEngine, createTexel, decodePatch, encodePatch, encodeWav,
   fit, fitAsync, knobs, modes, presets, readPreset, readWav, render, validatePatch, vstPreset,
-  compactPatch, comparison, exportWav, fitWithPreview, freezeVocoder, fitVocoder, type DetailedPatch,
+  compactPatch, comparison, exportWav, fitNoiseLayer, fitWithPreview, freezeVocoder, fitVocoder, type DetailedPatch,
   type EditorConnection, type Engine, type FitOptions, type Mode, type Patch, type Player,
 } from 'tunebuild/texel';
 
@@ -34,6 +34,14 @@ export async function compare(channels: Float32Array[], sampleRate: number, sign
   const legacy: 1 = compactPatch(patch).version;
   const levels = freezeVocoder(channels, sampleRate, fitVocoder(channels, sampleRate, {focus: 'attack'}));
   const pcm: Float32Array[] = levels.applyStem(channels);
+  const layer = fitNoiseLayer(channels, pcm, sampleRate, {low: 1200, high: 3600, window: .012});
+  if (layer) {
+    const fitted: DetailedPatch = layer.patch;
+    const gain: number = layer.gain;
+    void [fitted, gain];
+  }
+  // @ts-expect-error Check for a covered range first.
+  layer.patch;
   const player = comparison({onChange: () => {}, onPosition: () => {}, onError: () => {}});
   const wav = await exportWav(patch, {signal, format: 'pcm24', sampleRate});
   return {listen: () => player.toggle(1, () => pair), stop: player.stop, legacy, pcm, wav};

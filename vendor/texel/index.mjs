@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 export {fit} from './src/fit.mjs'
-export {extractNoise} from './src/texture.mjs'
+export {extractNoise, fitNoiseLayer} from './src/texture.mjs'
 export {fitVocoder, freezeVocoder, vocode} from './src/vocoder.mjs'
 export {design, readDesign} from './src/design.mjs'
 export {presets, catalog} from './src/presets.mjs'
