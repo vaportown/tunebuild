@@ -340,3 +340,29 @@ test('shell refuses an occupied preparation folder and iOS output before invokin
     assert.match(result.stderr, /fresh output directory/);
   }
 });
+
+test('archive and profile mismatches stop distribution even when Bash ignores errexit', () => {
+  const script = read(new URL('distribute.sh', import.meta.url));
+  const guards = script.split('\n').filter(line => /^\s*\[\[ (?:-n "\$uuids"|\$\(plutil -extract Entitlements\.)/.test(line));
+  assert.equal(guards.length, 3);
+  const verify = (uuid, application, debug) => spawnSync('/bin/bash', ['-c', `
+    set +e
+    uuids="archived (arm64)"
+    team=TEST
+    identifier=studio
+    xcrun() { echo "UUID: $UUID (arm64)"; }
+    plutil() {
+      case "$2" in
+        Entitlements.application-identifier) echo "$APPLICATION" ;;
+        Entitlements.get-task-allow) echo "$DEBUG" ;;
+        *) exit 2 ;;
+      esac
+    }
+    ${guards.join('\n')}
+    exit 0
+  `], {env:{PATH:'/bin:/usr/bin', UUID:uuid, APPLICATION:application, DEBUG:debug}}).status;
+  assert.equal(verify('archived', 'TEST.studio', 'false'), 0);
+  assert.equal(verify('wrong', 'TEST.studio', 'false'), 1);
+  assert.equal(verify('archived', 'TEST.other', 'false'), 1);
+  assert.equal(verify('archived', 'TEST.studio', 'true'), 1);
+});

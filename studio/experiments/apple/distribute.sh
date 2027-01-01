@@ -32,7 +32,7 @@ archive() {
   ditto "$(dirname "$app")/TuneBuild.dSYM" "$symbols"
   local uuids
   uuids=$(xcrun dwarfdump --uuid "$file" | awk '{print $2,$3}' | sort)
-  [[ -n "$uuids" && "$uuids" == "$(xcrun dwarfdump --uuid "$symbols" | awk '{print $2,$3}' | sort)" ]]
+  [[ -n "$uuids" && "$uuids" == "$(xcrun dwarfdump --uuid "$symbols" | awk '{print $2,$3}' | sort)" ]] || exit 1
   plutil -create xml1 "$metadata"
   plutil -insert ArchiveVersion -integer 2 "$metadata"
   plutil -insert Name -string TuneBuild "$metadata"
@@ -74,8 +74,8 @@ case "$1" in
     security cms -D -i "$TUNE_IOS_PROFILE" -o "$profile"
     team=$(plutil -extract TeamIdentifier.0 raw "$profile")
     identifier=$(plutil -extract CFBundleIdentifier raw "$source/Info.plist")
-    [[ $(plutil -extract Entitlements.application-identifier raw "$profile") == "$team.$identifier" ]]
-    [[ $(plutil -extract Entitlements.get-task-allow raw "$profile") == false ]]
+    [[ $(plutil -extract Entitlements.application-identifier raw "$profile") == "$team.$identifier" ]] || exit 1
+    [[ $(plutil -extract Entitlements.get-task-allow raw "$profile") == false ]] || exit 1
     entitlements="$out/SignedIOS/Entitlements.plist"
     plutil -create xml1 "$entitlements"
     plutil -insert application-identifier -string "$team.$identifier" "$entitlements"
