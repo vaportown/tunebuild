@@ -1,6 +1,7 @@
 import {MAX_BARS} from './arrangement.mjs';
 import {validateProject} from './index.mjs';
 import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,rollTrack,validTrackName} from './roll.mjs';
+import {MAX_LABELS,readText,labelLimit} from './timeline.mjs';
 
 export const MAX_MIDI_BYTES=2*1024*1024;
 const instruments={'Electric piano':'epiano',Bass:'bass',Drums:'kit',Texel:'texel'};
@@ -14,8 +15,8 @@ function checkSize(size) {
 }
 
 // One bounded reader per MTrk. Meta events and system-exclusive bytes are
-// never executed or sent to a device. The only text retained is a bounded,
-// printable name for each track.
+// never executed or sent to a device. Only bounded, printable names,
+// markers and lyrics can become part of the project.
 function reader(bytes) {
   let pos=0;
   function take(n) {
@@ -83,13 +84,14 @@ export function importMidi(bytes,options={}) {
   check(header.done() && (format===0 && count===1 || format===1 && count>=1 && count<=128),
     'Choose a format 0 or 1 MIDI file with up to 128 tracks.');
   check(ppq>0 && ppq<=MAX_PPQ,'Choose a MIDI file timed in ticks per beat.');
-  const tracks=[];
-  let tempo,notes=0,lastTick=0,events=0;
+  const tracks=[],sections=[],lyrics=[];
+  let tempo,notes=0,lastTick=0,events=0,skippedText=0;
   function countEvent() {
     check(++events<=MAX_EVENTS,'Choose a MIDI file with up to 65,536 notes and controls.');
   }
   for (let i=0;i<count;i++) {
     const track=file.chunk('MTrk'),channels=new Map(),pending=pendingNotes();
+    const lyricStart=lyrics.length;
     let time=0,running,name,prefix;
     function part(channel) {
       if (!channels.has(channel)) {
@@ -122,6 +124,11 @@ export function importMidi(bytes,options={}) {
           tempo=micros;
         } else if (kind===88) {
           check(value.length===4 && value[0]===4 && value[1]===2,'Choose a MIDI file in 4/4.');
+        } else if (kind===5 || kind===6) {
+          const text=readText(value);
+          if (text===undefined) {skippedText++;continue;}
+          check(sections.length+lyrics.length<MAX_LABELS,labelLimit);
+          (kind===5?lyrics:sections).push({tick:time,text});
         } else if (kind===3 && time===0 && name===undefined) name=trackName(value);
         else if (kind===32 && value.length===1 && value[0]<16) prefix=value[0];
         continue;
@@ -153,6 +160,10 @@ export function importMidi(bytes,options={}) {
     // Format 1 normally starts with a conductor. Keep silent instrument
     // tracks and the trailing rest measured by the longest end marker.
     if (!channels.size && (i>0 || count===1)) part(prefix);
+    // A lyric meta event has no channel. Attach it only when the source
+    // track identifies a single instrument. Otherwise keep it on the song.
+    if (channels.size===1)
+      for (let j=lyricStart;j<lyrics.length;j++) lyrics[j].track=tracks.length;
     const match=/^(\d{1,2}) (Electric piano|Bass|Drums|Texel)$/.exec(name);
     const known=match && Number(match[1])===i?instruments[match[2]]:undefined;
     for (const lane of channels.values()) {
@@ -176,8 +187,11 @@ export function importMidi(bytes,options={}) {
   const bars=Math.max(1,Math.ceil(lastTick/(4*ppq)));
   check(bars<=MAX_BARS,'Choose a MIDI file up to 256 bars.');
   try {
-    const project=validateProject({version:3,title:'MIDI import',bpm,bars,ppq,tracks},options);
-    return {project,notes,omitted:0,shifted:0};
+    const input={version:3,title:'MIDI import',bpm,bars,ppq,tracks};
+    if (sections.length) input.sections=sections;
+    if (lyrics.length) input.lyrics=lyrics;
+    const project=validateProject(input,options);
+    return {project,notes,omitted:0,shifted:0,...(skippedText?{skippedText}:{})};
   } catch (error) {
     if (error instanceof RangeError)
       throw RangeError('These MIDI events exceed the 2 MiB project limit. Choose a shorter section or fewer tracks.');

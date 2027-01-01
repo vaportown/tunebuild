@@ -1,6 +1,7 @@
 import {midiFile} from './midi.mjs';
 import {MAX_BARS,STEPS,withBars} from './arrangement.mjs';
 import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,validTrackName} from './roll.mjs';
+import {readTimeline} from './timeline.mjs';
 
 // Every saved document and history snapshot has the same UTF-8 limit.
 export const MAX_PROJECT_BYTES=2*1024*1024;
@@ -124,7 +125,9 @@ export function validateTrack(input,{texel=null}={}) {
 function document(input,texel,midi) {
   const version=input?.version;
   if (![1,2,3].includes(version)) throw new TypeError('Unsupported TuneBuild project version.');
-  record(input,version===3?[...documentKeys,'bars','ppq']:version===2?[...documentKeys,'bars']:documentKeys,'document');
+  const extra=version===3?['bars','ppq',...['sections','lyrics'].filter(k=>Object.hasOwn(input,k))]:
+    version===2?['bars']:[];
+  record(input,[...documentKeys,...extra],'document');
   const bars=version===1?1:integer(input.bars,version===3?1:2,MAX_BARS,'bar count');
   const title=label(input.title,'title');
   const bpm=integer(input.bpm,60,180,'tempo');
@@ -134,7 +137,8 @@ function document(input,texel,midi) {
     const count=integer(input.tracks.length,1,MAX_TRACKS,'track count');
     const roll={ticks:bars*4*ppq,remaining:MAX_EVENTS};
     const tracks=Array.from({length:count},(_,i)=>lane(input.tracks[i],texel,midi,bars,roll));
-    return {version,title,bpm,bars,ppq,tracks};
+    const timeline=readTimeline(input,roll.ticks,count);
+    return {version,title,bpm,bars,ppq,tracks,...timeline};
   }
   check(input.tracks.length===4,'track count');
   const tracks=Array.from({length:4},(_,i)=>lane(input.tracks[i],texel,midi,bars));

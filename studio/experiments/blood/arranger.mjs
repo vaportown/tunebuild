@@ -1,4 +1,4 @@
-import {barCount,editBar,MAX_BARS,STEPS} from './project/arrangement.mjs';
+import {barCount,editBar,MAX_BARS} from './project/arrangement.mjs';
 
 import {color} from './piano-draw.mjs';
 
@@ -36,23 +36,25 @@ export function arranger({get,selection,navigate,replace}) {
   }
 
   function paint(project) {
-    for (let i=0;i<ribbon.children.length;i++) {
-      const ctx=ribbon.children[i].lastChild.getContext('2d');
-      ctx.clearRect(0,0,64,16);
-      project.tracks.forEach((track,lane)=>{
-        ctx.fillStyle=track.muted || !track.level?'#737887':color(lane);
-        for (let j=0;j<STEPS;j++) {
-          if (track.notes[i*STEPS+j]!==-1) ctx.fillRect(j*4,4*lane,3,3);
-        }
-      });
-    }
+    const bars=Array.from(ribbon.children,button=>button.lastChild.getContext('2d'));
+    for (const ctx of bars) ctx.clearRect(0,0,64,16);
+    const width=project.ppq*4,height=16/project.tracks.length;
+    project.tracks.forEach((track,lane)=>{
+      const fill=track.muted || !track.level?'#737887':color(lane);
+      for (const event of track.events) {
+        const ctx=bars[Math.floor(event.start/width)];
+        ctx.fillStyle=fill;
+        ctx.fillRect(Math.floor(event.start%width*64/width),Math.floor(lane*height),
+          Math.max(1,event.duration*64/width-1),Math.max(1,height-1));
+      }
+    });
   }
 
   return function refresh() {
     const {project,bar}=selection(),count=barCount(project);
     if (picker.options.length!==count) build(count);
     const pattern=get('editor').classList.contains('pattern');
-    ribbon.hidden=!pattern||count===1||project.version===3;
+    ribbon.hidden=!pattern||count===1;
     if (!ribbon.hidden && displayed!==project) paint(project);
     displayed=ribbon.hidden?undefined:project;
     get('previous-bar').disabled=bar===0;

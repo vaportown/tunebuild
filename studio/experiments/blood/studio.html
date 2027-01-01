@@ -25,7 +25,7 @@ button.primary,button.primary:hover:enabled{background:var(--accent);color:#0a2b
 #title{border:none;background:transparent;font-size:16px;padding:0 8px;width:min(30vw,280px)}
 #identity{gap:9px}#identity hr{margin:0 1px;border:0;border-left:1px solid #434755;height:20px}
 #transport{gap:14px;background:#1d2028;border:1px solid var(--line);border-radius:13px 13px 0 0;padding:17px 21px}
-#loop[aria-pressed=true],#hold[aria-pressed=true]{color:var(--accent);background:#223a36}
+#loop[aria-pressed=true]{color:var(--accent);background:#223a36}
 #clock{font:600 21px ui-monospace,monospace;letter-spacing:.06em;color:#dce0e9;min-width:60px;text-align:center}
 #bpm{font-variant-numeric:tabular-nums;width:74px;padding:0 8px;font-size:15px;font-weight:600}
 label,#storage,footer{color:var(--quiet);font-size:13px}label>select,label>input{color:var(--ink);font-size:14px}
@@ -91,6 +91,25 @@ main{max-width:1360px}header{padding-bottom:12px}
 #editor.stacked :is(#expression,#properties,#center-note,#scroll-up,#scroll-down),#viewport.stacked #ghosts{display:none}
 #chart{min-width:0;position:relative}
 #chart canvas{display:block;width:100%;touch-action:none;outline-offset:-2px}
+#timed-text{--label-width:61px;background:#1a2029;font-size:12px}
+.time-lane{display:grid;grid-template-columns:var(--label-width) 1fr;align-items:center;height:27px;border-bottom:1px solid #303845}
+.time-lane>b{padding-left:6px;color:var(--quiet);font-size:11px;font-weight:500}
+.time-lane>div{position:relative;height:100%;min-width:0;overflow:hidden}
+#editor .time-lane button{position:absolute;top:2px;height:22px;padding:0 5px;border:0;border-left:2px solid var(--tone);border-radius:2px;
+background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-size:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#sections{--tone:#e8c284}#lyrics{--tone:#9ac6f8}
+#editor .time-lane button[aria-current=true],#editor .time-lane button:hover{background:var(--tone);color:#161e29}
+#label-editor{width:min(390px,95vw);padding:16px;border:1px solid #3d4554;border-radius:12px;color:var(--ink);background:#171b23}
+#label-editor::backdrop{background:#080b10b8}
+#label-editor section{margin:0 0 12px;gap:7px}
+#label-editor section:last-child{margin:4px 0 0}
+#label-editor h2{font-size:17px;font-weight:620;margin:0 0 14px}
+#label-editor :is(label,input,select){flex:1}
+#label-editor label{flex-wrap:nowrap;min-width:0}
+#label-editor #label-text{width:100%;flex:auto}
+#label-number{margin-right:auto;color:var(--quiet);font-size:12px}
+#label-delete{color:#ecb0a3;margin-right:auto}
+#label-error{display:block;font-size:13px;margin-bottom:10px;color:#ffaaa4}
 #overview{height:50px;cursor:ew-resize}
 #piano{height:clamp(335px,36vw,520px);cursor:crosshair}
 #piano:focus-visible{outline:1px solid #5cdbb8}
@@ -164,6 +183,7 @@ main{max-width:1360px}header{padding-bottom:12px}
 <label>Snap<select id="resolution"><option value="0">Off</option><option value="1">1/4</option><option value="2">1/8</option><option value="3">1/8T</option><option value="4" selected>1/16</option><option value="8">1/32</option></select></label>
 <button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
 <button id="fit" title="Show the whole song">Fit</button>
+<button id="edit-labels" title="Add a section or lyric at the cursor, or browse timed text">Sections &amp; lyrics</button>
 <button id="ghosts" aria-pressed="true" title="Show the other tracks behind this one">All tracks</button>
 </div>
 </section>
@@ -173,6 +193,10 @@ main{max-width:1360px}header{padding-bottom:12px}
 <div id="mixer"><div id="lane-title"><b>Tracks</b><button id="add-track" aria-label="Add track">+</button></div><div id="lanes"></div></div>
 <div id="chart">
 <canvas id="overview" aria-label="Full arrangement. Drag to navigate." tabindex="0"></canvas>
+<div id="timed-text" hidden>
+<div class="time-lane" id="sections" hidden><b>Part</b><div></div></div>
+<div class="time-lane" id="lyrics" hidden><b>Lyrics</b><div></div></div>
+</div>
 <canvas id="piano" tabindex="0" aria-label="Piano roll. Draw or select notes and drag their right edges to resize."></canvas>
 <div id="playline" hidden></div>
 </div></div>
@@ -200,7 +224,6 @@ main{max-width:1360px}header{padding-bottom:12px}
 <span id="voice">Track 1</span>
 <select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
 <div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
-<button id="hold" aria-pressed="false" title="Keep each key down until the next note or the end of the arrangement">Hold to next note</button>
 <button id="import">Load patch</button><button id="preset">Save patch</button></div>
 <div class="row" id="roll-mix"><input id="track-name" maxlength="96" placeholder="Name track" aria-label="Track name">
 <label>Level<input id="roll-level" type="number" min="0" max="100"></label>
@@ -220,5 +243,20 @@ main{max-width:1360px}header{padding-bottom:12px}
 <input hidden id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
 <input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.txl2,.vstpreset,application/json,application/octet-stream">
 </main>
+<dialog id="label-editor" aria-labelledby="label-title">
+<form id="label-form">
+<h2 id="label-title">Sections &amp; lyrics</h2>
+<section><span id="label-number"></span><button type="button" id="label-prev" aria-label="Previous entry">‹</button>
+<button type="button" id="label-next" aria-label="Next entry">›</button><button type="button" id="label-add">New</button></section>
+<section><label>Type<select id="label-kind"><option value="sections">Section</option><option value="lyrics">Lyric</option></select></label></section>
+<section id="label-target" hidden><label>Track<select id="label-track"></select></label></section>
+<section><label>Tick<input id="label-tick" type="number" required min="0" step="1"></label>
+<button type="button" id="label-jump">Go to</button></section>
+<section><input id="label-text" type="text" dir="auto" aria-label="Text" required maxlength="192" autocomplete="off"></section>
+<output hidden id="label-error"></output>
+<section><button id="label-delete" type="button" class="faint">Delete</button>
+<button id="label-cancel" type="button">Cancel</button><button id="label-apply" type="submit" class="primary">Apply</button></section>
+</form>
+</dialog>
 <!-- studio -->
 </html>

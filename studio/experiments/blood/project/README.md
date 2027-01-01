@@ -4,7 +4,7 @@ Run `npm test` from the source root to check all three project versions and MIDI
 
 ## Project versions
 
-The piano roll stores each note’s start, duration, pitch, and velocity. Several notes can start on the same tick, even on the same track. Studio can also read and save the four-track step grid.
+Studio creates and saves version 3 projects. Opening a four-track grid converts each attack to a timed note, including held keys. Several notes can start on the same tick, even on the same track. The project library can also read and serialize versions 1 and 2 directly.
 
 | Version | Length in 4/4 | Tracks | Notes |
 | --- | --- | --- | --- |
@@ -34,7 +34,13 @@ An optional `controls` array stores messages as `{tick,controller,value}`. Ticks
 
 Optional track fields include `channel` from 0 to 15, initial `program` from 0 to 127, and a printable `name` up to 96 UTF-16 code units. The importer skips invalid names, including markup and URLs. Use `rollTrack(instrument,bars)` from [roll.mjs](roll.mjs) to add an empty track.
 
-[Bar edits](arrangement.mjs) move notes by start time and controllers by tick. Copying a bar duplicates attacks inside it. A held note from the preceding bar continues without a second attack. Shortening the song clips any note that would extend past the new end.
+[Bar edits](arrangement.mjs) move notes by start time and controllers, sections, and lyrics by tick. Copying a bar duplicates attacks inside it. A held note from the preceding bar continues without a second attack. Shortening the song clips any note that would extend past the new end.
+
+### Timed text
+
+Version 3 accepts optional `sections` and `lyrics` arrays at the project root. A section uses `{"tick":0,"text":"Intro"}`. A lyric can also specify a zero-based instrument track, as in `{"tick":480,"text":"test","track":0}`. Without `track`, the lyric belongs to the song. Removing a track moves its lyrics to the song.
+
+Ticks run from zero through `bars * 4 * ppq`, inclusive. The arrays can contain up to 8,192 entries combined, within the project size limit. Each entry takes up to 192 UTF-16 code units of nonblank, printable text. Studio rejects angle brackets, control characters, and source URLs. Use **Sections & lyrics** to edit these entries in either timeline view.
 
 ### Step grid
 
@@ -73,7 +79,9 @@ Call `readProject(file,{texel,signal})` for a file or `parseProject(text,{texel}
 
 Studio uses the source tick resolution, preserves trailing rests, and rounds the song end up to a whole bar. Imported tracks start at level 100. Drum channel 10 uses the kit, and General MIDI bass programs select bass. Other programs use electric piano unless Studio recognizes its own track label. Program numbers and controller messages carry through MIDI export even if Studio uses a different sound for playback.
 
-A note-off or zero-velocity note-on releases the earliest active note with that key on the same track and channel. Overlapping copies of one key can share ambiguous releases. Studio closes unfinished notes at the track end and gives zero-length strikes one tick. Save the project to keep exact note pairings. Keep the source MIDI for lyrics, markers, aftertouch, release velocities, and system-exclusive messages.
+MIDI marker events (`FF 06`) map to sections. Lyric events (`FF 05`) follow their instrument when the source track identifies a single lane. Other lyrics belong to the song. Studio reports skipped text when an event exceeds the text limit, contains unsupported characters, or fails UTF-8 decoding. The conductor carries sections and song lyrics on export.
+
+A note-off or zero-velocity note-on releases the earliest active note with that key on the same track and channel. Overlapping copies of one key can share ambiguous releases. Studio closes unfinished notes at the track end and gives zero-length strikes one tick. Save the project to keep exact note pairings. Keep the source MIDI for aftertouch, release velocities, system-exclusive messages, and unsupported text.
 
 `encodeMidi(project)` writes format 1 with one conductor and one instrument track per Studio track. Version 3 uses the project’s `ppq`. Grids use 480 ticks per beat. A muted track or zero level produces no notes. Level scales each piano-roll velocity and sets grid velocity. Transposition stops at MIDI keys 0 and 127. MIDI carries no Texel patch data, so load the patch separately in your DAW.
 
