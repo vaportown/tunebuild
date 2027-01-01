@@ -2,7 +2,7 @@
 // Resolve detuned oscillators that move independently, even in mono. A
 // voice has one changing phase, shared by its harmonics, but each partial
 // has its own stereo gains, phase offset, and slow changes in level.
-import {transform} from './fft.mjs'
+import {observe,separate,spread,stereoPair} from './duet.mjs'
 import {cells} from './residual.mjs'
 import {partialLimit} from './detail.mjs'
 
@@ -90,47 +90,6 @@ function identify(peaks,resolution) {
     }
   }
   return picked
-}
-
-// Project the recording onto harmonic neighborhoods and bring them
-// down to baseband. A tapered cutoff keeps the neighborhoods disjoint.
-// Each bin advances by a fixed complex rotation per observation.
-function observe(left,right,rate,base,count) {
-  const duration = left.length/rate
-  const {n,re,im,compute} = transform(left,right,left.length,vector(left.length).fill(1))
-  compute(left.length*.5)
-  const step = rate/n
-  const dt = duration/(count-1), span = .49*Math.min(base,1/dt)
-  const width = .1*Math.min(base,1/dt)
-  const tracks = []
-  let total = 0
-  for (let h = 1; h <= 16 && h*base+span < Math.min(20000,.49*rate); ++h) {
-    const hz = h*base, samples = vector(4*count)
-    const end = Math.floor((hz+span)/step)
-    for (let j = Math.ceil((hz-span)/step); j <= end; ++j) {
-      const shift = j*step-hz
-      const s = Math.min(1,(span-Math.abs(shift))/width)/n
-      const ar = s*(re[j]+re[n-j]), ai = s*(im[n-j]-im[j])
-      const br = s*(im[j]+im[n-j]), bi = s*(re[j]-re[n-j])
-      const cos = Math.cos(turn*dt*shift), sin = Math.sin(turn*dt*shift)
-      let x = 1, y = 0
-      for (let t = 0; t < samples.length; t += 4) {
-        samples[t] += ar*x-ai*y
-        samples[t+1] += ai*x+ar*y
-        samples[t+2] += br*x-bi*y
-        samples[t+3] += bi*x+br*y
-        const next = cos*x-sin*y
-        y = sin*x+cos*y
-        x = next
-      }
-    }
-    let power = 0
-    for (const value of samples) power += value*value
-    tracks.push({h,samples,power})
-    total += power
-  }
-  while (tracks.length && tracks.at(-1).power < .00034*total) tracks.pop()
-  if (tracks.length >= 5 && total > 1e-14) return {tracks,total}
 }
 
 // Store the lower triangle as rows with the diagonal first. The phase
@@ -384,7 +343,41 @@ function adjust(env,level,tracks,k,power,dt) {
   }
 }
 
-function refine({tracks,total},angles,k,count,duration) {
+// For two distinct directions, solve for both amplitudes at each
+// observation. Near coincident phases use the last estimate as a
+// prior. A clipping or filter change can affect only one side, so do
+// one last pass per channel once the pitches have settled.
+function pairLevels(band,phase,values,power,final) {
+  const {coefficients,samples,gain} = band
+  if (final) band.sides ??= vector(gain.length*2)
+  for (let t = 0; t < samples.length/4; ++t) {
+    response(coefficients,phase,values,t,2)
+    const width = final ? 2 : 4
+    for (let offset = 0; offset < 4; offset += width) {
+      let aa = 0, ab = 0, bb = 0, a = 0, b = 0
+      for (let i = offset; i < offset+width; ++i) {
+        const x = values[i], y = values[4+i]
+        aa += x*x
+        ab += x*y
+        bb += y*y
+        a += x*samples[4*t+i]
+        b += y*samples[4*t+i]
+      }
+      const lambda = .005*(aa+bb+.001*power)
+      aa += lambda
+      bb += lambda
+      a += lambda*gain[2*t]
+      b += lambda*gain[2*t+1]
+      const det = aa*bb-ab*ab
+      const index = final ? 4*t+offset : 2*t
+      const out = final ? band.sides : gain
+      out[index] = clamp((a*bb-b*ab)/det,.001,6)
+      out[index+1] = clamp((b*aa-a*ab)/det,.001,6)
+    }
+  }
+}
+
+function refine({tracks,total},angles,k,count,duration,duet = false) {
   const dt = duration/(count-1), power = total/count
   const order = Math.min(8,Math.ceil(1.18*duration))
   const env = initial(tracks,count,dt)
@@ -405,7 +398,7 @@ function refine({tracks,total},angles,k,count,duration) {
   // another's vibrato. Anchor the phase curvature and individual levels
   // tightly at first. Relax the constraints once their pitches settle.
   const dense = k >= 5
-  const limit = dense ? 60 : 38
+  const limit = duet ? 24 : dense ? 60 : 38
   for (let step = 0; step <= limit; ++step) {
     const strength = dense ? clamp((44-step)/19,0,1) : 0
     const corner = dense ? 1.7+.3*step : 2+.85*step
@@ -420,7 +413,11 @@ function refine({tracks,total},angles,k,count,duration) {
         phase[2*j+1] = Math.sin(x)
       }
       if (!amplitudes(band,phase,k,stereo)) return
-      if (!(step%2)) {
+      if (duet) {
+        pairLevels(band,phase,values,power,false)
+        if (!amplitudes(band,phase,k,stereo)) return
+        if (step >= 18) pairLevels(band,phase,values,power,true)
+      } else if (!(step%2)) {
         if (!levels(band,phase,env,k,table,values,volume,sums,power,penalty)) return
         if (!amplitudes(band,phase,k,stereo)) return
       }
@@ -434,7 +431,7 @@ function refine({tracks,total},angles,k,count,duration) {
     if (step === limit) return loss < (dense ? .004 : .0225)*total
     const smoothness = step ? .06+240*strength**2 : 0
     if (!advance(angles,k,shifts,power,dt,smoothness)) return
-    if (step >= (dense ? 8 : 3)) adjust(env,level,tracks,k,power,dt)
+    if (!duet && step >= (dense ? 8 : 3)) adjust(env,level,tracks,k,power,dt)
   }
 }
 
@@ -448,7 +445,7 @@ function tracksFor({tracks},angles,base,k,count,duration) {
   }))
   const candidates = [], orders = [], carriers = []
   let sum = 0
-  for (const {h,gain,coefficients:a} of tracks) {
+  for (const {h,gain,sides,coefficients:a} of tracks) {
     for (let i = 0; i < k; ++i) {
       const j = 4*i
       const l = square(a[j])+square(a[j+1]), r = square(a[j+2])+square(a[j+3])
@@ -456,12 +453,12 @@ function tracksFor({tracks},angles,base,k,count,duration) {
       const phase = l ? Math.atan2(a[j+1],a[j])/turn : rp
       let energy = 0
       for (let t = 0; t < count; ++t) energy += square(gain[t*k+i])*(l+r)
-      candidates.push({h,i,phase,offset:r ? rp-phase : 0,gain,l,r,energy})
+      candidates.push({h,i,phase,offset:r ? rp-phase : 0,gain,sides,l,r,energy})
       sum += energy
     }
   }
   candidates.sort((a,b) => a.h === 1 || b.h === 1 ? a.h-b.h : b.energy-a.energy)
-  for (const {h,i,phase,offset,gain,l,r,energy} of candidates.slice(0,partialLimit)) {
+  for (const {h,i,phase,offset,gain,sides,l,r,energy} of candidates.slice(0,partialLimit)) {
     if (h > 1 && energy < .000001*sum) break
     carriers.push(i)
     orders.push(h === 1 ? 0 : h)
@@ -469,41 +466,16 @@ function tracksFor({tracks},angles,base,k,count,duration) {
       const start = Math.max(0,t-1), end = Math.min(count-1,t+1)
       const delta = angles[end*k+i]-angles[start*k+i]
       const hz = h*(base+delta/(turn*(end-start)*dt))
-      const amp = square(gain[t*k+i])
+      const left = l*square(sides ? sides[4*t+i] : gain[t*k+i])
+      const right = r*square(sides ? sides[4*t+2+i] : gain[t*k+i])
       const f = frames[t]
       const position = phase+h*(base*t*dt+angles[t*k+i]/turn)+(f.t*duration-t*dt)*hz
-      f.slots.push({hz:clamp(hz,16,20000),l:l*amp,r:r*amp,phase:position-Math.round(position),
-        offset,energy:(l+r)*amp})
-      f.total += (l+r)*amp
+      f.slots.push({hz:clamp(hz,16,20000),l:left,r:right,phase:position-Math.round(position),
+        offset,energy:left+right})
+      f.total += left+right
     }
   }
   return {frames,count:orders.length,orders,carriers}
-}
-
-// Deep vibrato produces sidebands that can look like extra voices.
-// If the two channels have distinct motion, seed a second solve with
-// their measured phases instead of the peaks of the long spectrum.
-function stereoPair({tracks},count) {
-  const x = tracks[0].samples
-  let l = 0, r = 0, re = 0, im = 0
-  for (let i = 0; i < x.length; i += 4) {
-    l += x[i]*x[i]+x[i+1]*x[i+1]
-    r += x[i+2]*x[i+2]+x[i+3]*x[i+3]
-    re += x[i]*x[i+2]+x[i+1]*x[i+3]
-    im += x[i]*x[i+3]-x[i+1]*x[i+2]
-  }
-  if (l*r < .001*square(l+r) || re*re+im*im >= .8*l*r) return
-  const angles = vector(2*count)
-  for (let j = 0; j < 2; ++j) {
-    let angle = 0
-    for (let t = 0; t < count; ++t) {
-      const i = 4*t+2*j
-      const next = Math.atan2(x[i+1],x[i])
-      angle = next+turn*Math.round((angle-next)/turn)
-      angles[2*t+j] = angle
-    }
-  }
-  return angles
 }
 
 export function choir(left,right,rate,peaks) {
@@ -513,8 +485,8 @@ export function choir(left,right,rate,peaks) {
   if (!roots) return
   const k = roots.length, base = roots.reduce((a,b)=>a+b)/k
   const count = Math.min(990,Math.round(duration*180)+1)
-  const data = observe(left,right,rate,base,count)
-  if (!data) return
+  const data = observe(left,right,rate,base,count,16)
+  if (!data || data.tracks.length < 5) return
   const angles = vector(k*count)
   for (let t = 0; t < count; ++t) {
     for (let i = 0; i < k; ++i) angles[t*k+i] = turn*(roots[i]-base)*t*duration/(count-1)
@@ -522,4 +494,24 @@ export function choir(left,right,rate,peaks) {
   if (refine(data,angles,k,count,duration)) return tracksFor(data,angles,base,k,count,duration)
   const pair = stereoPair(data,count)
   if (pair && refine(data,pair,2,count,duration)) return tracksFor(data,pair,base,2,count,duration)
+}
+
+// A stereo pair can survive even when both fundamentals and their
+// harmonics merge into single peaks. Follow the local pitch estimate
+// rather than assuming that the strongest peak is the first harmonic.
+export function duet(left,right,rate,guide) {
+  const pitch = guide.map(p=>p.hz).sort((a,b)=>a-b)
+  const base = pitch[pitch.length>>1]
+  if (!(base >= 44 && base <= 1500)) return
+  const edge = Math.floor(.1*pitch.length)
+  if (pitch[pitch.length-1-edge]-pitch[edge] > .1*base) return
+  const duration = left.length/rate
+  const count = Math.min(2048,1+Math.ceil(duration*160))
+  const data = observe(left,right,rate,base,count,32)
+  if (!data) return
+  const angles = separate(data,count)
+  const coherent = angles && refine(data,angles,2,count,duration,true)
+  const layers = spread(data,base,count,duration,coherent)
+  if (layers) return layers
+  if (coherent) return tracksFor(data,angles,base,2,count,duration)
 }

@@ -16,7 +16,7 @@ const git = (...args) => execFileSync('git', ['--no-replace-objects', '-C', reso
 if (git('rev-parse', '--verify', ref + '^{commit}').toString().trim() !== ref) throw Error('Choose a commit.');
 // Preserve relative imports between the web components, synthesizer, and bank.
 const files = ['LICENSE', 'index.mjs', 'index.d.mts', 'web/editor.js', 'web/preview.mjs', 'web/wave.js',
-  ...['air', 'analysis', 'audition', 'choir', 'compare', 'design', 'detail', 'dynamics',
+  ...['air', 'analysis', 'audition', 'choir', 'compare', 'design', 'detail', 'duet', 'dynamics',
     'editor', 'engine', 'expression', 'fft', 'filterbank', 'fit', 'harmonics', 'layers',
     'live', 'patch', 'plot', 'presets', 'project', 'residual', 'root', 'spectrum',
     'strikes', 'texture', 'tracks', 'train', 'unison', 'vocoder', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
