@@ -6,7 +6,8 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright-core';
 import {launchPlayback} from '../../tests/playback-browser.mjs';
-import {encodeMidi} from './project/index.mjs';
+import {createProject,encodeMidi} from './project/index.mjs';
+import {importMidi} from './project/midi-import.mjs';
 
 function capturePlayback() {
   window.renders=[];
@@ -119,21 +120,21 @@ async function arrangement(page,snapshot,click) {
   await page.click('#insert-bar');
   const two=await snapshot();
   assert.equal(two.bars,2);
-  assert.equal(two.version,2);
+  assert.equal(two.version,3);
   assert.equal(await page.inputValue('#bar'),'1');
-  assert.ok(two.tracks.every(t=>t.notes.slice(16).every(k=>k===-1)));
+  assert.ok(two.tracks.every(t=>t.events.every(n=>n.start<two.ppq*4)));
   await page.click('#previous-bar');
   await page.click('#copy-bar');
   const three=await snapshot();
   assert.equal(three.bars,3);
-  assert.equal(three.tracks[3].notes[16],one.tracks[3].notes[0]);
+  assert.deepEqual(three.tracks[3].events[1],{...one.tracks[3].events[0],start:one.ppq*4});
   await page.click('#undo');
   assert.deepEqual(await snapshot(),two);
   await page.click('#redo');
   assert.deepEqual(await snapshot(),three);
   await page.click('#next-bar');
   await click('Track 4 step 1');
-  assert.equal((await snapshot()).tracks[3].notes[32],one.tracks[3].notes[0]);
+  assert.deepEqual((await snapshot()).tracks[3].events[2],{...one.tracks[3].events[0],start:one.ppq*8});
   await page.click('#clear');
   assert.deepEqual(await snapshot(),three);
   await page.selectOption('#bar','1');
@@ -190,6 +191,53 @@ async function arrangement(page,snapshot,click) {
   assert.ok(await page.evaluate(()=>tuneStudio.recovered() && tuneStudio.dirty()));
   await page.click('#pattern-mode');
   await checkLayout(page);
+}
+
+async function checkTimeline(page,snapshot,initial) {
+  // An old file opens as an editable tick timeline. Changing views or
+  // migrating the document alone must not mark it as a user edit.
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p)&&!tuneStudio.dirty(),createProject()));
+  assert.deepEqual((await snapshot()).tracks[0].events,[{start:0,duration:120,pitch:60,velocity:100}]);
+  await page.click('#edit-labels');
+  await page.fill('#label-text','<b>unsafe</b>');
+  await page.click('#label-apply');
+  assert.ok(await page.isVisible('#label-error'));
+  assert.equal((await snapshot()).sections,undefined);
+  await page.fill('#label-text','Verse A');
+  await page.click('#label-apply');
+  assert.equal(await page.textContent('#sections button'),'Verse A');
+  await page.click('#tracks-mode');
+  await page.click('#edit-labels');
+  await page.selectOption('#label-kind','lyrics');
+  await page.selectOption('#label-track','0');
+  await page.fill('#label-tick','189');
+  await page.fill('#label-text','試作 & test');
+  await page.click('#label-apply');
+  assert.equal(await page.textContent('#lyrics button'),'試作 & test');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.click('#lyrics button');
+  await page.fill('#label-tick','191');
+  await page.click('#label-apply');
+  const edited=await snapshot();
+  assert.deepEqual(edited.lyrics,[{tick:191,text:'試作 & test',track:0}]);
+  await page.click('#roll-mode');
+  await page.click('#sections button');
+  await page.click('#label-delete');
+  assert.ok(await page.isHidden('#sections'));
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),edited);
+  const {project}=importMidi(await download(page,'#midi'));
+  assert.deepEqual(project.sections,edited.sections);
+  assert.deepEqual(project.lyrics,edited.lyrics);
+  const saved=await download(page,'#save');
+  assert.deepEqual(JSON.parse(saved),edited);
+  await page.click('#confirm-copy');
+  await page.click('#new');
+  assert.ok(await page.isHidden('#timed-text'));
+  await page.setInputFiles('#project-file',{name:'Words.tune.json',mimeType:'application/json',buffer:saved});
+  await page.locator('#lyrics button').waitFor({state:'visible'});
+  assert.deepEqual(await snapshot(),edited);
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
 }
 
 async function checkRoll(page,snapshot,initial) {
@@ -288,7 +336,7 @@ async function checkRoll(page,snapshot,initial) {
   await page.click('#confirm-copy');
   await page.click('#new');
   await page.setInputFiles('#project-file',{name:'Edit.tune.json',mimeType:'application/json',buffer:saved});
-  await page.waitForFunction(()=>tuneStudio.snapshot().version===3);
+  await page.waitForFunction(()=>tuneStudio.snapshot().tracks[0].controls?.length===1);
   assert.deepEqual(await snapshot(),project);
   assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
   await page.selectOption('#expression','-1');
@@ -310,8 +358,10 @@ async function studio(page,url,width) {
   const snapshot=()=>page.evaluate(()=>tuneStudio.snapshot());
   const initial=await snapshot();
   const texel=initial.tracks[3].instrument==='texel';
-  assert.equal(initial.tracks[0].notes[0],60);
+  assert.equal(initial.version,3);
+  assert.equal(initial.tracks[0].events[0].pitch,60);
   assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
+  await checkTimeline(page,snapshot,initial);
   await checkRoll(page,snapshot,initial);
   await checkLayout(page);
 
@@ -333,7 +383,7 @@ async function studio(page,url,width) {
     await page.click(id);
     await page.waitForFunction(n=>renders.length>n || document.querySelector('#error').textContent,n);
     assert.equal(await page.textContent('#error'),'');
-    const frames=id==='#play'?88200:28665;
+    const frames=id==='#play'?88200:Math.round(.125*44100)+Math.round(.35*44100);
     assert.ok(await page.evaluate(({n,frames})=>renders[n].channels.every(ch=>
       ch.length===frames && ch.every(Number.isFinite) && ch.some(x=>Math.abs(x)>.001)),{n,frames}));
     return n;
@@ -354,9 +404,9 @@ async function studio(page,url,width) {
   await click('Mute track 2');
   assert.deepEqual((await snapshot()).tracks[0].events,chord.tracks[0].events.slice(1));
   assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
-  const legacy=await download(page,'#wav');
+  const steps=await download(page,'#wav');
   await page.click('#roll-mode');
-  assert.deepEqual(await download(page,'#wav'),legacy);
+  assert.deepEqual(await download(page,'#wav'),steps);
   await page.click('#pattern-mode');
   await page.fill('#title','Test');
   await page.locator('#title').pressSequentially(' project');
@@ -367,7 +417,7 @@ async function studio(page,url,width) {
   assert.ok(await page.isDisabled('#undo'));
   const before=await play('#audition');
   await click('+1');
-  assert.equal((await snapshot()).tracks[0].notes[0],61);
+  assert.equal((await snapshot()).tracks[0].events[0].pitch,61);
   const raised=await play('#audition');
   await page.click('#undo');
   assert.deepEqual(await snapshot(),initial);
@@ -389,7 +439,7 @@ async function studio(page,url,width) {
 
   if (width===320) await click('9–16 ›');
   await click('Track 2 step 16');
-  assert.equal((await snapshot()).tracks[1].notes[15],36);
+  assert.deepEqual((await snapshot()).tracks[1].events,[{start:1800,duration:120,pitch:36,velocity:100}]);
   await click('Clear');
   assert.deepEqual(await snapshot(),initial);
   if (width===320) await click('‹ 1–8');
@@ -424,9 +474,6 @@ async function studio(page,url,width) {
     assert.equal(await page.locator('#bank option').count(),60);
     await page.selectOption('#bank','59');
     assert.equal((await snapshot()).tracks[3].preset,59);
-    await page.click('#hold');
-    assert.equal((await snapshot()).tracks[3].hold,true);
-    assert.equal(await page.getAttribute('#hold','aria-pressed'),'true');
     const extended=await download(page,'#preset');
     assert.equal(extended.toString('ascii',48,52),'TXL2');
     await page.selectOption('#instrument-choice','kit');
@@ -453,7 +500,7 @@ async function studio(page,url,width) {
   await click('Track 4 step 1');
   const project=await snapshot();
   assert.equal(project.tracks[0].muted,true);
-  assert.equal(project.tracks[3].notes[0],texel?60:36);
+  assert.equal(project.tracks[3].events[0].pitch,texel?60:36);
   await checkLayout(page);
   const bar=await play('#play');
   assert.equal(await page.evaluate(i=>renders[i].loop,bar),true);
@@ -465,7 +512,7 @@ async function studio(page,url,width) {
   assert.equal(await page.evaluate(i=>renders[i].stopped,bar),true);
 
   const invalid=structuredClone(project);
-  invalid.tracks[3].notes[15]=200;
+  invalid.tracks[3].events[0].pitch=200;
   await assert.rejects(page.evaluate(p=>tuneStudio.load(p),invalid),/Invalid TuneBuild/);
   assert.deepEqual(await snapshot(),project);
   // A requested browser download can be blocked or cancelled. Neither

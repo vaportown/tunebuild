@@ -201,9 +201,16 @@ struct Check {
         let notes = MIDIInput.notes(&events)
         try expect(notes == [.init(pitch: 67, velocity: 100, channel: 2)], "MIDI note filtering")
         let smf = Data([77,84,104,100,0,0,0,6,0,0,0,1,1,224,
-                        77,84,114,107,0,0,0,12,0,144,64,100,120,128,64,0,0,255,47,0])
+                        77,84,114,107,0,0,0,26,0,255,6,4,80,97,114,116,0,255,5,2,104,105,
+                        0,144,64,100,120,128,64,0,0,255,47,0])
         try await editor.importMIDI(smf)
         let imported = try await editor.snapshot()
+        let timedText = try await editor.view.callAsyncJavaScript("""
+            const p=window.tuneStudio.snapshot();
+            return p.version===3 && p.sections[0].text==='Part' && p.lyrics[0].text==='hi' &&
+              p.lyrics[0].track===0 && p.lyrics[0].tick===0;
+            """, contentWorld: .page)
+        try expect(timedText as? Bool == true, "Timed MIDI text")
         do {
             try await editor.importMIDI(Data("MThd".utf8))
             throw Failure.failed("Accepted truncated MIDI")

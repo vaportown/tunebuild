@@ -11,9 +11,11 @@ Open `build/Studio.html` to try a note edit. Studio supports up to 64 tracks and
 
 Choose **Tracks** to see up to four instrument lanes with separate keyboards and a shared playhead. Drag across the lanes to scrub, or click a note to open it in the piano roll. Select a track in the sidebar to view its group. The arrow keys move by bar or track.
 
+Choose **Sections & lyrics** to label a section or place a lyric on the timeline. Set its tick, edit the text, and save the project or export MIDI. Section markers and timed lyrics survive both paths. Studio keeps up to 8,192 combined entries within the file size limit. Each entry can use up to 192 UTF-16 code units. Copying a bar includes its labels.
+
 Choose **Steps** for a 16-step pattern. The grid shows the first supported attack in each cell, four adjacent tracks at a time. Switch back to **Piano roll** to edit the rest of a chord, see off-grid timing, or select another group of tracks. Switching views preserves the project. **Clear 16 steps** and **Copy first 8** affect every attack in the affected part of the current track, including notes outside the step display. Undo restores the edit.
 
-Drop a MIDI file on the roll or choose **Import MIDI**. Studio opens format 0 or 1 files up to 2 MiB in 4/4 with a single tempo from 60 to 180 bpm. The piano roll keeps overlapping notes, timing, lengths, velocities, and controllers. Save a project for exact note pairings when notes on the same key overlap. Keep the original for lyrics, markers, and aftertouch. See [MIDI conversion](project/README.md#midi-conversion) for limits.
+Drop a MIDI file on the roll or choose **Import MIDI**. Studio opens format 0 or 1 files up to 2 MiB in 4/4 with a single tempo from 60 to 180 bpm. The piano roll keeps overlapping notes, timing, lengths, velocities, and controllers. Save a project for exact note pairings when notes on the same key overlap. Keep the original for aftertouch. See [MIDI conversion](project/README.md#midi-conversion) for limits.
 
 On a Texel track, choose **Load patch** to open a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. The project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
 

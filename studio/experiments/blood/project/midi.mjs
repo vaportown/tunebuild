@@ -41,7 +41,12 @@ function gridLane(track,index) {
   return end(events,track.notes.length*ticks-at);
 }
 
-function rollLane(track,index,length) {
+function textEvent(kind,text) {
+  const bytes=new TextEncoder().encode(text);
+  return [0xff,kind,...delta(bytes.length),...bytes];
+}
+
+function rollLane(track,index,length,lyrics) {
   const {instrument,muted,level,transpose}=track;
   // Skip the General MIDI drum channel when assigning melodic defaults.
   const slot=index%15;
@@ -66,11 +71,12 @@ function rollLane(track,index,length) {
       messages.push([start+duration,0,0x80|channel,key,0]);
     }
   }
+  if (track.channel!==undefined && !messages.length && initial===undefined)
+    events.push(0,0xff,0x20,1,channel);
+  for (const line of lyrics??[]) messages.push([line.tick,1,...textEvent(5,line.text)]);
   // At the same tick, release old keys before new attacks. Stable sort
   // preserves the original order within chords and controller sequences.
   messages.sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
-  if (track.channel!==undefined && !messages.length && initial===undefined)
-    events.push(0,0xff,0x20,1,channel);
   let at=0;
   for (const [tick,,...message] of messages) {
     events.push(...delta(tick-at),...message);
@@ -81,12 +87,26 @@ function rollLane(track,index,length) {
 
 // One conductor and one MTrk per instrument. Empty and muted tracks keep
 // their order and final rest when the file opens in a DAW.
-export function midiFile({version,bpm,tracks,bars,ppq=legacy}) {
+export function midiFile({version,bpm,tracks,bars,ppq=legacy,sections=[],lyrics=[]}) {
   const length=version===3?bars*4*ppq:tracks[0].notes.length*ticks;
   const micros=Math.round(60e6/bpm);
   const header=chunk('MThd',[0,1,0,1+tracks.length,ppq>>>8,ppq&255]);
-  const conductor=end([0,0xff,0x51,3,micros>>>16,(micros>>>8)&255,micros&255,
-    0,0xff,0x58,4,4,2,24,8],length);
-  const instruments=tracks.flatMap(version===3?(track,i)=>rollLane(track,i,length):gridLane);
+  const events=[0,0xff,0x51,3,micros>>>16,(micros>>>8)&255,micros&255,0,0xff,0x58,4,4,2,24,8];
+  const labels=sections.map(({tick,text})=>({tick,text,kind:6}));
+  const byTrack=new Map();
+  for (const line of lyrics) {
+    if (line.track===undefined) labels.push({...line,kind:5});
+    else {
+      if (!byTrack.has(line.track)) byTrack.set(line.track,[]);
+      byTrack.get(line.track).push(line);
+    }
+  }
+  let at=0;
+  for (const {tick,text,kind} of labels.sort((a,b)=>a.tick-b.tick)) {
+    events.push(...delta(tick-at),...textEvent(kind,text));
+    at=tick;
+  }
+  const conductor=end(events,length-at);
+  const instruments=tracks.flatMap(version===3?(track,i)=>rollLane(track,i,length,byTrack.get(i)):gridLane);
   return Uint8Array.from([...header,...conductor,...instruments]);
 }

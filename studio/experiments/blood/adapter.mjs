@@ -6,7 +6,7 @@ import {pattern,writePattern,editPattern,stepSelection,stepGate} from './pattern
 import {pianoRoll} from './piano.mjs';
 import {color} from './piano-draw.mjs';
 import {importBase64,readMidi} from './project/midi-import.mjs';
-import {kitPitch} from './project/notes.mjs';
+import {asRoll} from './project/roll.mjs';
 import {base64} from './audio/export.mjs';
 import {arranger} from './arranger.mjs';
 import {transport} from './transport.mjs';
@@ -15,7 +15,7 @@ export {asset} from './surface.mjs';
 
 const get=id=>document.getElementById(id);
 const surface=get('surface'),bank=get('bank'),choice=get('instrument-choice');
-const options={texel},revisions=history(createProject(options),options);
+const options={texel},revisions=history(asRoll(createProject(options)),options);
 let project=revisions.current,lane=0,step=0,bar=0,ui,roll,player,reading,typing,arrangement;
 let saved=serializeProject(project,options),gesture=false,download;
 const native=window.webkit?.messageHandlers;
@@ -25,16 +25,8 @@ const selected=()=>project.tracks[lane];
 function loadPanel() {
   if (!roll?.shown()) ui.load(pattern(project,bar,lane),lane%4,step);
 }
-function playback(kind) {
-  if (!roll.shown()) return project.version===3?
-    {...selection(),...stepSelection(project,bar,lane,step)}:selection();
-  const state=roll.state();
-  if (project.version===3) return {...selection(),...state};
-  // Opening a grid in another view must not change its mix or export.
-  // Only a seek or a bounded loop needs the roll's tick-based scheduler.
-  if (kind==='play'&&(state.cursor||state.loopEnd)) return {...selection(),...state};
-  const event=state.project.tracks[lane].events[state.eventIndex];
-  return {...selection(),step:event?event.start*4/state.project.ppq:0};
+function playback() {
+  return {...selection(),...(roll.shown()?roll.state():stepSelection(project,bar,lane,step))};
 }
 const dirty=()=>encode()!==saved;
 
@@ -45,15 +37,9 @@ function report(error) {
 }
 
 function status() {
-  const track=selected();
-  if (roll?.shown()||project.version===3) {
-    const n=roll.state().project?.tracks[lane]?.events.length??0;
-    get('sound').textContent=[player?.label,'Track '+(lane+1),'Bar '+(bar+1),track.muted?'Muted':n+(n===1?' note':' notes')].filter(Boolean).join('  ·  ');
-    return;
-  }
-  const note=track.notes[selection().step];
-  const detail=track.muted?'Muted':note<0?'Empty':track.instrument==='kit'?'Drums':'MIDI '+(note+track.transpose);
-  get('sound').textContent=[player?.label,'Track '+(lane+1),'Bar '+(bar+1),'Step '+(step+1),detail].filter(Boolean).join('  ·  ');
+  const track=selected(),n=track.events.length;
+  get('sound').textContent=[player?.label,'Track '+(lane+1),'Bar '+(bar+1),
+    track.muted?'Muted':n+(n===1?' note':' notes')].filter(Boolean).join('  ·  ');
 }
 
 function refresh(flags) {
@@ -64,8 +50,6 @@ function refresh(flags) {
   choice.value=track.instrument;
   get('patches').hidden=!synth;
   if (synth) {
-    get('hold').hidden=project.version===3;
-    get('hold').setAttribute('aria-pressed',String(!!track.hold));
     const custom=bank.querySelector('option[value="custom"]');
     if (track.patch) {
       const option=custom??new Option('','custom');
@@ -81,7 +65,7 @@ function refresh(flags) {
   get('redo').disabled=!revisions.canRedo;
   get('play').disabled=false;
   if (!roll.shown()) get('audition').disabled=track.muted || !track.level ||
-    (project.version===3?stepSelection(project,bar,lane,step).eventIndex<0:track.notes[selection().step]<0);
+    stepSelection(project,bar,lane,step).eventIndex<0;
   const changed=dirty();
   get('copy-notice').hidden=!changed || download!==project;
   get('storage').textContent=changed?'Unsaved edits':'Local project';
@@ -105,9 +89,9 @@ function highlight(absoluteStep) {
   if (!roll.shown()) ui.head(absoluteStep<0?-1:absoluteStep%STEPS);
 }
 
-function change(next,{grid=false,open=false,field,group,at=bar,trackIndex=lane,imported=false,transfer=false}={}) {
+function change(next,{open=false,field,group,at=bar,trackIndex=lane,imported=false,transfer=false}={}) {
   // Validate before changing history, audio, or the live document.
-  const value=validateProject(next,options);
+  const value=asRoll(validateProject(next,options));
   const json=serializeProject(value,options);
   if (!open && json===encode()) {refresh();return;}
   reading?.abort();
@@ -129,7 +113,7 @@ function change(next,{grid=false,open=false,field,group,at=bar,trackIndex=lane,i
   }
   // A chord can expose another attack when its first note is cleared.
   // Refresh the projected cells before the next Blood control writes.
-  if ((!grid||project.version===3) && !field) loadPanel();
+  if (!field) loadPanel();
   refresh({reset:open||transfer});
   if (imported) roll.switchMode('roll');
   if (!open && !transfer && field!=='title') document.dispatchEvent(new Event('studio:edited'));
@@ -175,7 +159,7 @@ function update(row,column,tracks,drag) {
   try {
     const next=writePattern(project,bar,lane,tracks,row);
     if (nextLane<project.tracks.length) lane=nextLane;
-    change(next,{grid:true,trackIndex:nextLane});
+    change(next,{trackIndex:nextLane});
   } catch (error) {loadPanel();report(error);}
 }
 
@@ -291,13 +275,15 @@ function showMidi(text) {
   get('midi-info').hidden=false;
 }
 
-function applyMidi({project:next,notes}) {
+function applyMidi({project:next,notes,skippedText=0}) {
   change(next,{open:true,imported:true});
   get('import-midi').classList.remove('prompt');
   document.dispatchEvent(new Event('studio:midi'));
   const n=next.tracks.length;
   showMidi('Imported '+notes+(notes===1?' note':' notes')+' on '+n+(n===1?' track.':' tracks.')+
-    ' Timing, length, and velocity are editable in the piano roll.');
+    (next.sections?.length||next.lyrics?.length?' Select a section or lyric above the ruler to edit it.':
+      ' Timing, length, and velocity are editable in the piano roll.')+
+    (skippedText?' Skipped '+skippedText+' unsupported text events.':''));
   return true;
 }
 
@@ -338,35 +324,19 @@ function noteOn(note,velocity,channel) {
   if (![note,velocity,channel].every(Number.isInteger) || note<0 || note>127 ||
       velocity<1 || velocity>127 || channel<0 || channel>15) return false;
   if (roll.shown()) return roll.record(note,velocity);
-  if (project.version===3) {
-    const at=selection().step,ppq=project.ppq;
-    const pitch=note-selected().transpose;
-    if (pitch<0||pitch>127) return false;
-    const prior=step;
-    try {
-      const next=structuredClone(project);
-      const gate=stepGate(at,ppq);
-      next.tracks[lane].events.push({pitch,velocity,...gate});
-      const cursor=Math.min(Math.floor((gate.start+gate.duration)*4/ppq),project.bars*STEPS-1);
-      step=cursor%STEPS;
-      change(next,{at:Math.floor(cursor/STEPS)});
-      return true;
-    } catch (error) {step=prior;report(error);return false;}
-  }
-  const track=selected(),kit=track.instrument==='kit';
-  const key=kit?kitPitch(note):note;
-  const pitch=key-track.transpose;
-  if (key===-1 || pitch<36 || pitch>84) return false;
-  const index=selection().step;
-  const next=structuredClone(project);
-  next.tracks[lane].notes[index]=pitch;
-  change(next,{grid:true});
-  const cursor=Math.min(index+1,track.notes.length-1);
-  bar=Math.floor(cursor/STEPS);
-  step=cursor%STEPS;
-  loadPanel();
-  refresh();
-  return true;
+  const at=selection().step,ppq=project.ppq;
+  const pitch=note-selected().transpose;
+  if (pitch<0||pitch>127) return false;
+  const prior=step;
+  try {
+    const next=structuredClone(project);
+    const gate=stepGate(at,ppq);
+    next.tracks[lane].events.push({pitch,velocity,...gate});
+    const cursor=Math.min(Math.floor((gate.start+gate.duration)*4/ppq),project.bars*STEPS-1);
+    step=cursor%STEPS;
+    change(next,{at:Math.floor(cursor/STEPS)});
+    return true;
+  } catch (error) {step=prior;report(error);return false;}
 }
 
 const commands=new Map(Object.entries({
@@ -400,7 +370,9 @@ function ready(panel) {
       player.seek(tick);
     },
   });
-  arrangement=arranger({get,selection,navigate,replace:(next,at)=>change(next,{at})});
+  arrangement=arranger({get,selection,navigate,replace(next,at) {
+    try {change(next,{at});} catch (error) {report(error);}
+  }});
   if (texel) {
     choice.add(new Option('Texel','texel'));
     // Read the catalog without compiling every factory sound on launch.
@@ -418,10 +390,6 @@ function ready(panel) {
     delete t.channel;delete t.program;
     if (choice.value==='texel') p.tracks[lane]=applyFactory(t,t.preset,options);
     else {t.instrument=choice.value;delete t.patch;delete t.hold;}
-  });
-  get('hold').onclick=()=>edit((p,t)=>{
-    if (t.hold) delete t.hold;
-    else t.hold=true;
   });
   bank.onchange=()=>edit((p,t)=>{p.tracks[lane]=applyFactory(t,Number(bank.value),options);});
   bindField('title');
@@ -466,7 +434,7 @@ function ready(panel) {
     importMidi(value){return applyMidi(importBase64(value,options));},
     newProject(){change(createProject(options),{open:true});return true;},
     load(value){change(value,{open:true});return true;},
-    saved(value){saved=serializeProject(value,options);refresh();return true;},
+    saved(value){saved=serializeProject(asRoll(validateProject(value,options)),options);refresh();return true;},
     stop:player.stop,
   });
   if (!window.tuneNative) window.addEventListener('beforeunload',event=>{
@@ -479,5 +447,5 @@ function ready(panel) {
 }
 
 export function mount(bytes,imports) {
-  return attach(bytes,imports,{surface,initial:project,ready,update});
+  return attach(bytes,imports,{surface,initial:pattern(project,0,0),ready,update});
 }

@@ -16,7 +16,7 @@
   "scripts": {
     "build": "node experiments/blood/demo.mjs",
     "rebuild:blood": "node experiments/blood/rebuild.mjs",
-    "test": "node --test experiments/blood/project/*.test.mjs experiments/blood/audio/*.test.mjs",
+    "test": "node --test experiments/blood/project/*.test.mjs experiments/blood/audio/*.test.mjs experiments/apple/release-mac.test.mjs",
     "test:browser": "node experiments/blood/browser.mjs experiments/blood/build/Studio.html experiments/blood/build/Core.html",
     "verify": "node verify.mjs"
   }

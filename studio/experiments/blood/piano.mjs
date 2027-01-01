@@ -1,4 +1,6 @@
 import {asRoll,rollTrack,MAX_TRACKS} from './project/roll.mjs';
+import {removeLane} from './project/timeline.mjs';
+import {timeline} from './timeline.mjs';
 import {clamp,color,noteName,geometry,drawRoll,timbre} from './piano-draw.mjs';
 
 export function pianoRoll({get,ui,commit,focus,seek,report}) {
@@ -16,8 +18,15 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
   const tickAt=x=>first+(x-grid.left)*span/grid.width;
   const pitchAt=y=>clamp(grid.top-Math.floor((y-grid.ruler)/grid.row),0,127);
   const shown=()=>view!=='pattern';
+  const labels=timeline({get,state:()=>({project:p,cursor}),commit:value=>commit(value,lane),
+    jump(tick) {
+      cursor=clamp(tick,0,end()-1);
+      first=clamp(cursor-Math.floor(span/4),0,end()-span);
+      seek(cursor);paint();
+    }});
   function position() {
     const t=follow<0?cursor:follow;
+    labels.follow(t);
     line.hidden=!shown()||!grid||t<first||t>=first+span;
     if (!line.hidden) line.style.left=grid.x(t)+'px';
   }
@@ -26,6 +35,7 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     span=clamp(span,Math.max(1,p.ppq),end());
     first=clamp(first,0,end()-span);
     grid=geometry(canvas,top,first,span);
+    labels.draw(project,grid);
     hit=drawRoll(canvas,mini,ui,{grid,project,lane,selected,ghosts,division:division(),control:control(),loop,stacked:view==='tracks'});
     scroll.max=end()-span;
     scroll.value=first;
@@ -187,7 +197,7 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
   };
   get('remove-track').onclick=()=>{
     if (p.tracks.length<2) return;
-    const next=copy();next.tracks.splice(lane,1);
+    const next=removeLane(copy(),lane);
     save(next,Math.min(lane,next.tracks.length-1),new Set());
   };
   get('track-name').onchange=event=>{
@@ -228,15 +238,15 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     }
     seek(cursor);paint();
   };
-  function timeline(event) {
+  function scrubOverview(event) {
     const bounds=mini.getBoundingClientRect();
     const tick=Math.round((event.clientX-bounds.left)*end()/bounds.width);
     first=clamp(tick-Math.floor(span/2),0,end()-span);
     cursor=clamp(tick,0,end()-1);
     paint();
   }
-  mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);timeline(e);};
-  mini.onpointermove=e=>{if (mini.hasPointerCapture(e.pointerId)) timeline(e);};
+  mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);scrubOverview(e);};
+  mini.onpointermove=e=>{if (mini.hasPointerCapture(e.pointerId)) scrubOverview(e);};
   mini.onpointerup=()=>seek(cursor);
   canvas.addEventListener('wheel',event=>{
     if (!grid) return;

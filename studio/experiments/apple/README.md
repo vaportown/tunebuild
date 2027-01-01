@@ -67,20 +67,56 @@ The checks substitute callbacks for system file pickers. Verify picker interacti
 
 ## Prepare distribution archives
 
-Use a fresh output directory. Set `TUNE_APP_ID` to the registered app identifier, `TUNE_VERSION` to the release version, and `TUNE_BUILD` to its build number. Defaults are `build.tune.studio`, `1.0`, and `1`.
+Use Node 24, Xcode, and a fresh, private directory on a local Mac volume that supports hard links. Export `TUNE_APP_ID` for the registered app identifier, `TUNE_VERSION` for the release version, and `TUNE_BUILD` for its build number. Defaults are `build.tune.studio`, `1.0`, and `1`. Keep the same values, editor file, and release directory for every step.
 
 ```sh
 release=$(mktemp -d)
 bash experiments/apple/distribute.sh prepare "$html" "$release"
+bash experiments/apple/distribute.sh check-mac "$html" "$release"
 ```
 
-The command builds `Mac.xcarchive` for Apple silicon and Intel and `iOS.xcarchive` for arm64 iPhone and iPad, with icons and debug symbols. The local Mac app has an ad hoc signature. The device app is unsigned. Prepare creates no profiles and installs nothing.
+`prepare` builds `Mac.xcarchive` for Apple silicon and Intel and `iOS.xcarchive` for arm64 iPhone and iPad, with icons and debug symbols. The local Mac app has an ad hoc signature. The device app is unsigned. Prepare creates no profiles and installs nothing. `check-mac` checks the Mac bundle, both executable slices, matching symbol UUIDs, the ad hoc signatures, and the embedded HTML bytes. This preflight needs no developer account.
 
-The optional signing commands require an authorized release environment. Set `TUNE_DEVELOPER_ID` to a Developer ID Application identity for Mac. The timestamp step contacts Apple. For iOS, set `TUNE_IOS_IDENTITY` to an Apple Distribution identity and `TUNE_IOS_PROFILE` to the matching distribution profile file.
+## Sign and notarize the Mac app
+
+Use an authorized release Mac. Export `TUNE_DEVELOPER_ID` with the full Developer ID Application identity including its team ID. Export `TUNE_NOTARY_PROFILE` with the name of an existing Keychain profile for `notarytool`. Keep credentials, logs, and the entire release directory outside the checkout.
 
 ```sh
 bash experiments/apple/distribute.sh sign-mac "$html" "$release"
+bash experiments/apple/distribute.sh notarize-mac "$html" "$release"
+bash experiments/apple/distribute.sh verify-mac "$html" "$release"
+(cd "$release" && shasum -a 256 -c TuneBuild-Mac.zip.sha256)
+```
+
+`sign-mac` signs a copy with the hardened runtime and requests a secure timestamp from Apple. It verifies both signatures and records a private `Submission.zip` under the folder named in `MacRelease.json`. Only `notarize-mac` submits the signed ZIP to Apple. It records the submission ID before waiting up to 30 minutes. An accepted log must match the ID and the exact SHA-256 of the submission.
+
+The script staples the ticket to a fresh copy of the app, creates another ZIP, then extracts it to verify the ticket, signatures, and contents. Both Gatekeeper and `syspolicy_check distribution` must pass. The files for release review are `TuneBuild-Mac.zip` and `TuneBuild-Mac.zip.sha256`. `verify-mac` repeats the checks against that download. Keep the archive, submission ZIP, and receipts together. No command publishes a download or installs an app.
+
+### Resume an interrupted release
+
+Repeat `sign-mac` if signing stopped. Once submission begins, run the following command to continue from the saved ID, review decision, or verified ZIP without another upload.
+
+```sh
+bash experiments/apple/distribute.sh resume-mac "$html" "$release"
+```
+
+If the submission response was lost, look up its ID in the same team's history. Pass the matching UUID for this attempt. A different archive's digest will be rejected.
+
+```sh
+xcrun notarytool history --keychain-profile "$TUNE_NOTARY_PROFILE"
+TUNE_NOTARY_ID="$submission_id" bash experiments/apple/distribute.sh resume-mac "$html" "$release"
+```
+
+If Apple has no record of the request, confirm that no upload is pending before starting in a fresh release directory. For a rejection, inspect `Notarization.json` in the signing folder, fix the cause, and prepare a new archive. Keep earlier receipts intact.
+
+Run `node --test experiments/apple/release-mac.test.mjs` for synthetic signing, interruption, rejection, and download checks. These tests use local fixtures and mock commands.
+
+## Sign the iOS app
+
+On an authorized release Mac, export `TUNE_IOS_IDENTITY` with an Apple Distribution identity and `TUNE_IOS_PROFILE` with the matching distribution profile file.
+
+```sh
 bash experiments/apple/distribute.sh sign-ios "$html" "$release"
 ```
 
-The commands sign copies and produce `TuneBuild-Mac.zip` and `TuneBuild.ipa`. Keep release profiles and archives outside the checkout. Plan separate Mac notarization and stapling, iOS validation, device tests, and release review before distribution.
+The command signs a copy and produces `TuneBuild.ipa`. Keep release profiles outside the checkout. Complete iOS validation, device tests, and release review before distribution.

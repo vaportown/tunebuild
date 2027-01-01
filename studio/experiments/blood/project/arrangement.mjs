@@ -15,7 +15,7 @@ export function withBars(project,bars) {
 
 // Edit by the bar containing the attack. A sustained note can cross the
 // selection without retriggering. Clip only at a shortened song boundary.
-function editRoll(track,index,action,width,bars) {
+function rollEdit(index,action,width) {
   const from=index*width,to=from+width;
   function edit(items,key) {
     const before=[],copies=[],after=[];
@@ -30,8 +30,12 @@ function editRoll(track,index,action,width,bars) {
     }
     return before.concat(copies,after);
   }
+  return edit;
+}
+
+function editRoll(track,edit,end) {
   const events=edit(track.events,'start');
-  for (const event of events) event.duration=Math.min(event.duration,bars*width-event.start);
+  for (const event of events) event.duration=Math.min(event.duration,end-event.start);
   const next={...track,events};
   if (track.controls) next.controls=edit(track.controls,'tick');
   return next;
@@ -44,7 +48,9 @@ export function editBar(project,index,action) {
   const remove=action==='delete';
   const next=withBars(project,count+(remove?-1:1));
   if (project.version===3) {
-    next.tracks=project.tracks.map(track=>editRoll(track,index,action,project.ppq*4,next.bars));
+    const width=project.ppq*4,edit=rollEdit(index,action,width);
+    next.tracks=project.tracks.map(track=>editRoll(track,edit,next.bars*width));
+    for (const key of ['sections','lyrics']) if (project[key]) next[key]=edit(project[key],'tick');
     return next;
   }
   const start=index*STEPS;

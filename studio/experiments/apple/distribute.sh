@@ -1,17 +1,26 @@
 #!/bin/bash
-# Prepare local archives or sign a copy with an explicitly selected identity.
-# No automatic provisioning, notarization, submission, or installation.
+# Only notarize-mac can submit a new archive. No provisioning or installation.
 set -euo pipefail
 umask 077
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 src=$(cd "$(dirname "$0")" && pwd)
 if [[ $# != 3 || ! -f "$2" ]]; then
-  echo 'Run bash distribute.sh prepare|sign-mac|sign-ios Studio.html /path/to/output' >&2
+  echo 'Run bash distribute.sh prepare|check-mac|sign-mac|notarize-mac|resume-mac|verify-mac|sign-ios Studio.html /path/to/output' >&2
   exit 2
 fi
-mkdir -p "$3"
+if [[ -L "$3" ]]; then echo 'Choose a release directory without a symbolic link.' >&2; exit 1; fi
+if [[ "$1" == prepare ]]; then mkdir -p "$3"; fi
 out=$(cd "$3" && pwd -P)
 html=$2
+unused() {
+  local name
+  for name in "$@"; do
+    if [[ -e "$out/$name" || -L "$out/$name" ]]; then
+      echo "Choose a fresh output directory to keep $name intact." >&2
+      exit 1
+    fi
+  done
+}
 archive() {
   local platform=$1 app=$2 file=$3
   local destination="$out/$platform.xcarchive" symbols
@@ -40,38 +49,27 @@ archive() {
 
 case "$1" in
   prepare)
-    if [[ -e "$out/iOS.xcarchive" || -e "$out/Mac.xcarchive" ]]; then
-      echo 'Choose a fresh output directory to keep earlier archives intact.' >&2
-      exit 1
-    fi
+    unused Mac.xcarchive iOS.xcarchive Device Universal Compiler icons-macosx icons-iphoneos \
+      macosx-cache iphoneos-cache SignedMac SignedIOS MacRelease.json TuneBuild.ipa TuneBuild-Mac.zip TuneBuild-Mac.zip.sha256
     bash "$src/build.sh" universal "$html" "$out"
     bash "$src/build.sh" device "$html" "$out"
     archive Mac "$out/Universal/TuneBuild.app" "$out/Universal/TuneBuild.app/Contents/MacOS/TuneBuild"
     archive iOS "$out/Device/TuneBuild.app" "$out/Device/TuneBuild.app/TuneBuild"
     ;;
-  sign-mac)
-    : "${TUNE_DEVELOPER_ID:?Set TUNE_DEVELOPER_ID to the Developer ID Application signing identity.}"
-    [[ "$TUNE_DEVELOPER_ID" == "Developer ID Application: "* ]] || exit 2
-    source="$out/Mac.xcarchive/Products/Applications/TuneBuild.app"
-    app="$out/SignedMac/TuneBuild.app"
-    cmp "$html" "$source/Contents/Resources/Studio.html"
-    [[ ! -e "$app" ]] || exit 1
-    ditto "$source" "$app"
-    codesign --force --timestamp --options runtime --sign "$TUNE_DEVELOPER_ID" "$app"
-    codesign --verify --strict "$app"
-    ditto -c -k --keepParent "$app" "$out/TuneBuild-Mac.zip"
+  check-mac|sign-mac|notarize-mac|resume-mac|verify-mac)
+    exec node "$src/release-mac.mjs" "$1" "$html" "$out"
     ;;
   sign-ios)
+    unused SignedIOS TuneBuild.ipa
     : "${TUNE_IOS_IDENTITY:?Set TUNE_IOS_IDENTITY to the Apple Distribution signing identity.}"
     : "${TUNE_IOS_PROFILE:?Set TUNE_IOS_PROFILE to the matching iOS distribution profile.}"
     [[ "$TUNE_IOS_IDENTITY" == "Apple Distribution: "* && -f "$TUNE_IOS_PROFILE" ]] || exit 2
     source="$out/iOS.xcarchive/Products/Applications/TuneBuild.app"
     app="$out/SignedIOS/Payload/TuneBuild.app"
     cmp "$html" "$source/Studio.html"
-    [[ ! -e "$app" ]] || exit 1
     # Keep profile material outside the checkout. Use only the app's own ID
     # and team. This client needs no additional service entitlements.
-    mkdir -p "$out/SignedIOS"
+    mkdir "$out/SignedIOS"
     profile="$out/SignedIOS/Profile.plist"
     security cms -D -i "$TUNE_IOS_PROFILE" -o "$profile"
     team=$(plutil -extract TeamIdentifier.0 raw "$profile")
@@ -89,7 +87,8 @@ case "$1" in
     cp "$TUNE_IOS_PROFILE" "$app/embedded.mobileprovision"
     codesign --force --timestamp=none --generate-entitlement-der --sign "$TUNE_IOS_IDENTITY" --entitlements "$entitlements" "$app"
     codesign --verify --strict "$app"
-    ditto -c -k --keepParent "$out/SignedIOS/Payload" "$out/TuneBuild.ipa"
+    ditto -c -k --keepParent "$out/SignedIOS/Payload" "$out/SignedIOS/TuneBuild.ipa"
+    ln "$out/SignedIOS/TuneBuild.ipa" "$out/TuneBuild.ipa"
     ;;
-  *) echo 'Choose prepare, sign-mac, or sign-ios.' >&2; exit 2 ;;
+  *) echo 'Choose prepare, check-mac, sign-mac, notarize-mac, resume-mac, verify-mac, or sign-ios.' >&2; exit 2 ;;
 esac
