@@ -16,7 +16,7 @@ Studio opens offline. Choose **Create or edit** to describe a song or reopen a s
 
 For an account, choose **Account** and select your `.tune-key` backup in the file picker. The app has its own web storage, separate from Safari. Use **Back up page key** in the browser that owns the page if you need the file. Keep the backup private. Sign out from **Account**. For checkout, continue in your default browser, save the key there, and open that file in the app.
 
-To bring a song back, choose **Download** and **Edit in Studio**, or **Edit in Studio** beside a completed clone. Confirm the four-track MIDI copy. Mac opens another window. On iOS, save any unsaved edits before confirming replacement. The original online arrangement stays in the web editor. Save the online project separately to keep parts and performance details that cannot fit a four-track, 4/4 step grid. If a direct copy is unavailable, download the MIDI and use **Import MIDI** in Studio.
+To bring a song back, choose **Download** and **Edit in Studio**, or **Edit in Studio** beside a completed clone. Confirm the MIDI copy to open the piano roll. Mac opens another window. On iOS, save any unsaved edits before confirming replacement. The original online arrangement stays in the web editor. Save the online project separately to keep lyrics, arrangement instructions, and sounds outside the MIDI file. If a direct copy is unavailable, download the MIDI and use **Import MIDI** in Studio.
 
 Use **Back to Studio** on Mac or **Studio** on iOS to return without importing. Reopening the online view keeps its page while the app is running. A reload or WebKit process restart can lose unsaved online work. A returning account can reopen **Clone** to check a pending job while it remains available. Save completed downloads before they expire. A Clone ZIP can require up to 4 GiB of temporary space and room for the saved copy. Cancelling a file transfer leaves the server job alone.
 
@@ -24,7 +24,7 @@ The online view accepts top-level navigation to the composer, Clone, and Account
 
 ## Edit and save
 
-Choose **Play** to start audio. Connect a keyboard before selecting **MIDI in**. One armed window accepts MIDI note starts from the connected inputs. Each note that fits the selected instrument enters one step and advances the cursor. To connect a new source, toggle input off and on.
+Choose **Play** to start audio. Connect a keyboard before selecting **MIDI in**. One armed window accepts MIDI note starts from the connected inputs. The piano roll records the attack velocity and advances the cursor one grid interval. Use the note edge to set the release. To connect a new source, toggle input off and on.
 
 In a build with Texel, select **Texel** on a track and choose **Load patch**. Open a `.texel.json` download from Texel, a `.txl`, `.txl1`, or `.txl2` component, or a `.vstpreset` up to 1 MiB. The Mac picker requires the full `.texel.json` suffix for JSON patches. Choose **Save patch** to export a VST3 preset.
 

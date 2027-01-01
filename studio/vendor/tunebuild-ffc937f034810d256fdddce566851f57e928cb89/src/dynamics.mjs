@@ -311,11 +311,19 @@ export function transients(left, right, rate) {
 // Interference and diffuse attacks affect measured levels on the two
 // sides differently. Fit their remaining gain error on a common grid.
 // Limit boosts in the quietest regions and leave digital rests intact.
-export function balance(left, right, rate, out, envelope, limit = envelopeLimit) {
+export function balance(left, right, rate, out, envelope, limit = envelopeLimit, options = {}) {
   const sum = a => a.reduce((s,v)=>s+v,0)
   const narrow = limit > envelopeLimit
-  const reference = [left,right].map(x => smooth(energy(x,x,rate),narrow ? 1.4 : 2.5))
-  const rendered = out.map(x => smooth(energy(x,x,rate),narrow ? 1.6 : 2.5))
+  // Wider bands in a wash contain more diffuse energy. Average over
+  // a longer window to avoid chasing peaks of one noise realization.
+  const fast = narrow && !options.average
+  // For a series of contacts, retain the gaps between neighboring peaks.
+  // A slightly longer window on the output damps noise in the divisor.
+  const referenceMs = options.series ? 1.2 : fast ? 1.4 : 2.5
+  const outputMs = options.series ? 1.35 : fast ? 1.6 : 2.5
+  const exponent = options.series ? .48 : narrow ? .47 : .42
+  const reference = [left,right].map(x => smooth(energy(x,x,rate),referenceMs))
+  const rendered = out.map(x => smooth(energy(x,x,rate),outputMs))
   const total = sum(reference[0]) + sum(reference[1])
   const power = Math.max(1e-20, sum(rendered[0])+sum(rendered[1]))
   const scale = total / power
@@ -332,7 +340,8 @@ export function balance(left, right, rate, out, envelope, limit = envelopeLimit)
       const from = a[k+1] ?? a[1], to = b[k+1] ?? b[1]
       const level = from+(to-from)*mix
       const ratio = (reference[k][i]+floor)/(scale*rendered[k][i]+floor)
-      const gain = narrow ? Math.min(5,Math.max(.02,ratio**.47)) : Math.min(2.8,Math.max(.16,ratio**.42))
+      const correction = ratio**exponent
+      const gain = narrow ? Math.min(5,Math.max(.02,correction)) : Math.min(2.8,Math.max(.16,correction))
       point[k+1] = level*gain
       peak = Math.max(peak,point[k+1])
       if (narrow) {

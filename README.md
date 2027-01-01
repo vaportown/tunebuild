@@ -134,7 +134,7 @@ writeFileSync('line.wav', encodeWav(samples, samples, 24000))
 
 ## Build the offline editor
 
-[TuneBuild Studio](https://github.com/vaportown/tunebuild/tree/main/studio) is a four-track editor with MIDI import, Texel patches, and WAV export. From a checkout of this repository, run
+[TuneBuild Studio](https://github.com/vaportown/tunebuild/tree/main/studio) includes a piano roll for up to 64 tracks, a step sequencer, Texel patches, and MIDI and WAV export. From a checkout of this repository, run
 
 ```sh
 cd studio

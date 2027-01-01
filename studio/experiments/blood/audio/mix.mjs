@@ -6,9 +6,11 @@ import {validateProject} from '../project/index.mjs';
 import {STEPS} from '../project/arrangement.mjs';
 import {auditionSeconds,gateEnd,soundingPitch} from '../project/notes.mjs';
 import {effectivePatch} from '../project/texel.mjs';
+import {renderRoll} from './roll.mjs';
+import {rate} from './timing.mjs';
 export {encodeWav} from './wav.mjs';
 
-const rate=44100,keys=Object.keys(lanes),cache=noteCache(24);
+const keys=Object.keys(lanes),cache=noteCache(24);
 
 function clip(cells) {
   const bars=[];
@@ -91,8 +93,14 @@ function finish(left,right) {
 
 // A pull-based renderer. Each call to next() produces one transferable
 // stereo block. Only an explicit audition rebases the selected note to zero.
-export function* renderBlocks(project,{texel=null,soloStep=-1,soloTrack=-1}={}) {
-  const {bpm,tracks}=validateProject(project,{texel});
+export function* renderBlocks(project,options={}) {
+  const {texel=null,soloStep=-1,soloTrack=-1}=options;
+  const validated=validateProject(project,{texel});
+  if (validated.version===3) {
+    yield* renderRoll(validated,options,cache);
+    return;
+  }
+  const {bpm,tracks}=validated;
   const steps=tracks[0].notes.length;
   if (!Number.isInteger(soloStep) || soloStep < -1 || soloStep>=steps ||
       !Number.isInteger(soloTrack) || soloTrack < -1 || soloTrack>=tracks.length)
@@ -144,7 +152,7 @@ export function* renderBlocks(project,{texel=null,soloStep=-1,soloTrack=-1}={}) 
 // Convenience for one-bar controls and isolated auditions. A full song is
 // consumed incrementally through renderBlocks by both playback and export.
 export function renderMix(project,options={}) {
-  if (project?.bars>1 && !(options.soloStep>=0))
+  if (project?.bars>1 && !(project.version===3?options.soloEvent>=0:options.soloStep>=0))
     throw RangeError('Use renderBlocks to stream a multi-bar song.');
   return renderBlocks(project,options).next().value;
 }

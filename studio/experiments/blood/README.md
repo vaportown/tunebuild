@@ -1,12 +1,21 @@
 # Edit a Studio project
 
-Open `build/Studio.html`, select a step, and press **Audition**. Choose **Copy bar** to duplicate all four tracks after that bar. **Insert bar** adds an empty bar. Use the overview or **Bar** menu to move through the song.
+Open `build/Studio.html` to try a note edit. Studio supports up to 64 tracks and 256 bars.
 
-**Play** starts at bar one. Level, pitch, mute, and instrument apply to the whole track. **Clear 16 steps** and **Copy first 8** apply to the selected track in this bar. The editor keeps 32 undo steps. See [files and MIDI](project/README.md).
+1. Tap an empty row to draw a note. Drag the note to move it or its right edge to change the length. Choose **Audition** to hear that note. **Esc** cancels a drag.
+2. Shift-click notes to select a chord. Drag to move them together, or use the arrow keys. Shift with up or down moves an octave. Shift with left or right changes length. **Duplicate** repeats the selection after its last release.
+3. Drag the velocity marker below the roll. For a precise edit, enter pitch, start, length, or velocity in the fields below. Start and length use the project’s ticks per beat. Hold Alt while dragging to bypass snapping.
+4. Change **Velocity** to volume, pan, expression, sustain, or pitch bend. Click to add a point, drag to change it, or Alt-click it to delete it.
+5. Pick a track to bring its notes forward. **All tracks** shows the other parts behind it. Add a track with **+**. Level, transpose, mute, and instrument apply to the whole track.
+6. Tap the ruler or the song overview to set the playhead, then press **Play**. Zoom into a passage and press **Loop view** to repeat it. **Fit** shows the whole timeline. **Copy bar** repeats a bar across all tracks.
 
-Choose **Import MIDI** or drop one MIDI file onto the browser editor. Both paths accept format 0 or 1 files up to 2 MiB. If you have unsaved edits, Studio asks before replacing them. Studio places one note per step on four tracks. The import report lists omitted notes and octave changes. Use a single 4/4 tempo between 60 and 180 bpm.
+Choose **Tracks** to see up to four instrument lanes with separate keyboards and a shared playhead. Drag across the lanes to scrub, or click a note to open it in the piano roll. Select a track in the sidebar to view its group. The arrow keys move by bar or track.
 
-On a Texel track, open **Load patch** and select a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. Choose **Hold to next note** to sustain a pad or a texture over the empty steps, including across bars. Audition plays one bar when Hold is on. The Studio project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
+Choose **Steps** for a 16-step pattern. The grid shows the first supported attack in each cell, four adjacent tracks at a time. Switch back to **Piano roll** to edit the rest of a chord, see off-grid timing, or select another group of tracks. Switching views preserves the project. **Clear 16 steps** and **Copy first 8** affect every attack in the affected part of the current track, including notes outside the step display. Undo restores the edit.
+
+Drop a MIDI file on the roll or choose **Import MIDI**. Studio opens format 0 or 1 files up to 2 MiB in 4/4 with a single tempo from 60 to 180 bpm. The piano roll keeps overlapping notes, timing, lengths, velocities, and controllers. Save a project for exact note pairings when notes on the same key overlap. Keep the original for lyrics, markers, and aftertouch. See [MIDI conversion](project/README.md#midi-conversion) for limits.
+
+On a Texel track, choose **Load patch** to open a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. The project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
 
 ## Rebuild the editor
 

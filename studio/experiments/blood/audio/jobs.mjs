@@ -1,3 +1,5 @@
+import {rollSpan} from './timing.mjs';
+
 // One editor owns one worker. Reuse its note cache between completed jobs.
 // During a synchronous render only termination can preempt the engine.
 export function createJobs(workerSourceText) {
@@ -66,10 +68,14 @@ export function createJobs(workerSourceText) {
     });
   }
 
-  function render(project,{soloTrack=-1,soloStep=-1}={}) {
+  function render(project,{soloTrack=-1,soloStep=-1,soloEvent=-1,startTick,endTick}={}) {
     cancel();
-    remaining=soloStep<0?(project?.bars??1)-1:0;
-    return request({project,soloTrack,soloStep});
+    const options={soloTrack,soloStep,soloEvent,startTick,endTick};
+    if (project?.version===3) {
+      try {remaining=rollSpan(project,options).count-1;}
+      catch (error) {return Promise.reject(error);}
+    } else remaining=soloStep<0?(project?.bars??1)-1:0;
+    return request({project,...options});
   }
 
   function next() {

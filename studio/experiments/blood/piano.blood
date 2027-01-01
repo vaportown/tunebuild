@@ -1,0 +1,78 @@
+namespace panel
+
+// A bounded display list for the web and Apple canvases. Coordinates are
+// relative to the visible time range. Integer math keeps a long sequence
+// aligned with the MIDI clock even at high tick resolutions.
+fn pixel(tick: i32, span: i32, width: i32) -> i32 {
+    ((tick.to_i64() * width.to_i64() + span.to_i64()/2) / span.to_i64()).to_i32()
+}
+
+// Input [start, duration, MIDI pitch, velocity]. Output [x, y, width,
+// velocity height]. Width zero culls notes. A negative x hides the stem
+// of a note that began before the viewport. The canvas clips its body.
+@export("roll_layout")
+pub fn roll_layout(first: i32, span: i32, width: i32, top: i32, rows: i32, row: i32,
+                   strip: i32, mut items: [i32]) -> bool {
+    if first < 0 || first > 33554432 || span < 1 || span > 33554432 ||
+       width < 1 || width > 8192 || top < 0 || top > 127 || rows < 1 || rows > 128 ||
+       row < 1 || row > 128 || strip < 1 || strip > 512 || items.len() % 4 != 0 { return false }
+    for i in 0u64..(items.len()/4) {
+        let j = i*4
+        let start = items[j]
+        let length = items[j+1]
+        let key = items[j+2]
+        let v = items[j+3]
+        items[j+2] = 0
+        if start < 0 || start > 33554432 || length < 1 || length > 33554432 ||
+           key < 0 || key > 127 || v < 1 || v > 127 { return false }
+        let end = start + length
+        if start < first + span && end > first && key <= top && key > top-rows {
+            let x = if start < first { -1 } else { pixel(start-first,span,width) }
+            let right = if end > first+span { width } else { pixel(end-first,span,width) }
+            items[j] = x
+            items[j+1] = (top-key)*row
+            items[j+2] = if right-x < 4 { 3 } else { right-x-1 }
+            items[j+3] = 1 + (v*(strip-1)+63)/127
+        }
+    }
+    true
+}
+
+// A division of zero is free timing. Snap to a rational beat, so PPQs
+// that do not divide by four also work at the last bar.
+@export("roll_snap")
+pub fn roll_snap(tick: i32, ppq: i32, division: i32) -> i32 {
+    if ppq < 1 || ppq > 32767 || division < 0 || division > 32 || tick < 0 || tick > 33554432 { return -1 }
+    if division == 0 { return tick }
+    let cell = (tick*division + ppq/2)/ppq
+    ((cell.to_i64()*ppq.to_i64() + division.to_i64()/2)/division.to_i64()).to_i32()
+}
+
+// Canvas hit mode: miss, body, resize handle, velocity marker.
+@export("roll_pick")
+pub fn roll_pick(x: i32, y: i32, w: i32, h: i32, marker: i32) -> i32 {
+    if w < 1 || w > 8193 || h < 1 || h > 128 { return 0 }
+    if marker == 1 {
+        if x >= -5 && x <= 5 && y >= -6 { return 3 }
+        return 0
+    }
+    if x < 0 || x >= w || y < 0 || y >= h { return 0 }
+    let grip = if w >= 27 { 9 } else { w/3 }
+    if x >= w-grip { return 2 }
+    1
+}
+
+test "roll draws clipped holds, chords and velocity without moving note starts" {
+    let a: [i32; 16] = [0,240,61,67, 120,240,60,127, 120,120,64,1, 480,5,67,1]
+    assert roll_layout(120,360,720,72,24,16,64,mut a)
+    assert a[0] < 0 && a[2] == 240
+    assert a[4] == 0 && a[5] == 192 && a[6] == 479 && a[7] == 64
+    assert a[8] == 0 && a[9] == 128 && a[11] == 1
+    assert a[14] == 0
+    assert roll_pick(22,5,26,16,0) == 2 && roll_pick(0,5,8,16,0) == 1
+    assert roll_pick(5,-2,26,16,1) == 3
+    assert roll_snap(94,480,4) == 120 && roll_snap(94,480,0) == 94
+    assert roll_snap(960000,960,4) == 960000
+    assert roll_snap(32500,32500,3) == 32500 && roll_snap(123,0,1) < 0
+    assert !roll_layout(1,0,720,72,24,16,64,mut a)
+}

@@ -71,7 +71,7 @@ final class Make: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
     private let archive = CloneArchive()
     var onStatus: (String) -> Void = { _ in }
     var onConfirm: (String) async -> Bool = { _ in false }
-    var copyPrompt: () -> String = { "Open a four-track MIDI copy in a new Studio document?" }
+    var copyPrompt: () -> String = { "Open a MIDI copy in a new Studio document?" }
     var onCopy: (Data) async throws -> Void = { _ in throw ProjectError.unavailable }
     var onSave: (URL) async throws -> Bool = { _ in false }
     var openBrowser: (URL) -> Void = { _ in }
@@ -97,7 +97,7 @@ final class Make: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
             if (location.origin === 'https://tune.build' && location.pathname === '/make') {
                 const get = id => document.getElementById(id);
                 for (const hint of document.querySelectorAll('#openStudio span,#clip-studio + .clip-note')) {
-                    hint.textContent = 'Open a four-track MIDI copy in this app. Keep the original project for the full arrangement.';
+                    hint.textContent = 'Open a MIDI copy in this app. Keep the original project for the full arrangement.';
                 }
                 // Restore the account in the same tab. Notify the Clone dialog
                 // to re-read the account after a same-tab change.

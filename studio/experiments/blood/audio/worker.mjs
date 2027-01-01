@@ -3,9 +3,9 @@ import {renderBlocks} from './mix.mjs';
 
 let song;
 self.onmessage=({data})=>{
-  const {id,project,soloStep,soloTrack}=data;
+  const {id,project,soloStep,soloTrack,soloEvent,startTick,endTick}=data;
   try {
-    if (!data.next) song=renderBlocks(project,{texel,soloStep,soloTrack});
+    if (!data.next) song=renderBlocks(project,{texel,soloStep,soloTrack,soloEvent,startTick,endTick});
     const mix=song?.next().value;
     if (!mix) throw Error('The song has ended.');
     if (data.last) song=undefined;
