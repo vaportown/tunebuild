@@ -111,6 +111,28 @@ if (texelModule) {
     }
   });
 
+  test('using an unchanged instrument keeps the imported precision behind a moved slider',()=>{
+    const controls={color:Math.fround(.1217),motion:Math.fround(.9278)};
+    for (const bank of [texel.fitInstrument([take(60)],{method:'sample'}),texel.movementExample(4)]) {
+      const original=texel.performancePreset(bank,controls);
+      const project=patchProject(decodePatch(original,options),options);
+      project.tracks[0].motion=34;
+      const lane=parseProject(serializeProject(project,options),options).tracks[0];
+      const heard=effectiveBankControls(lane);
+      const same=applyPatch(lane,structuredClone(bank),options,heard);
+      assert.deepEqual(same.bankControls,controls);
+      assert.deepEqual(same,lane);
+      same.motion=93;
+      assert.deepEqual(texel.performancePreset(same.bank,effectiveBankControls(same)),original);
+      // A different program or a new import must use its own exact values.
+      const changed=applyPatch(lane,{...bank,name:'New instrument'},options,heard);
+      changed.motion=93;
+      assert.deepEqual(effectiveBankControls(changed),{color:controls.color,motion:.93});
+      const other={...heard,color:.1223};
+      assert.deepEqual(effectiveBankControls(applyPatch(lane,bank,options,other)),other);
+    }
+  });
+
   test('the track accepts only a finite pair of normalized instrument controls',()=>{
     const bank=texel.movementExample(4);
     const ok={color:0,motion:1};

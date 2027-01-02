@@ -65,17 +65,26 @@ function select(track,patch) {
 
 export function applyPatch(track,patch,{texel=null}={},controls) {
   const next=validateTrack(track,{texel});
-  delete next.bankControls;
   if (isBank(patch)) {
-    delete next.patch;
-    next.bank=validateTexelBank(patch,{texel});
+    const bank=validateTexelBank(patch,{texel});
     const pair=validateBankControls(controls===undefined?patch[presetControls]??{color:.5,motion:.5}:controls);
+    // An unchanged builder echoes the current sliders, which may differ
+    // from the saved pair. Keep the original values for a later slider reset.
+    if (controls!==undefined && next.bankControls) {
+      const heard=effectiveBankControls(next);
+      if (pair.color===heard.color && pair.motion===heard.motion &&
+          JSON.stringify(bank)===JSON.stringify(next.bank)) return next;
+    }
+    delete next.patch;
+    delete next.bankControls;
+    next.bank=bank;
     select(next,pair);
     if (pair.color!==next.color/100 || pair.motion!==next.motion/100) next.bankControls=pair;
     return next;
   }
   if (controls!==undefined) throw new TypeError('Choose a Texel instrument for track controls.');
   delete next.bank;
+  delete next.bankControls;
   next.patch=validateTexelPatch(patch,{texel});
   return select(next,next.patch);
 }

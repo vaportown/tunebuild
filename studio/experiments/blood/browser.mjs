@@ -505,7 +505,7 @@ async function checkInstrument(page,snapshot,initial) {
   assert.deepEqual(await snapshot(),initial);
   // Reopen a track with more precision than the two sliders can display.
   const exact=structuredClone(edited);
-  const bankControls={color:Math.fround(.1217),motion:Math.fround(.93)};
+  const bankControls={color:Math.fround(.1217),motion:Math.fround(.9278)};
   Object.assign(exact.tracks[0],{color:12,motion:93,bankControls});
   assert.equal(await page.evaluate(p=>tuneStudio.load(p),exact),true);
   const bytes=await download(page,'#preset');
@@ -517,9 +517,34 @@ async function checkInstrument(page,snapshot,initial) {
   await maker.locator('dialog').waitFor({state:'hidden'});
   assert.deepEqual(await snapshot(),exact);
   assert.deepEqual(await download(page,'#preset'),bytes);
+  const moved=structuredClone(exact);
+  moved.tracks[0].motion=34;
+  assert.equal(await page.evaluate(p=>tuneStudio.load(p),moved),true);
+  // Interrupt opening the new target before the worker can reply. The old
+  // draft must not become a replacement for the newly selected track.
+  assert.ok(await maker.evaluate(el=>{
+    document.getElementById('build-instrument').click();
+    const cancel=el.shadowRoot.getElementById('cancel');
+    if (cancel.hidden) return false;
+    cancel.click();
+    return true;
+  }));
+  await maker.locator('dialog').waitFor({state:'hidden',timeout:2000});
+  assert.deepEqual(await snapshot(),moved);
+  await page.click('#build-instrument');
+  await done();
+  assert.match(await field('mixer').textContent(),/Motion 34%/);
+  await field('apply').click();
+  await maker.locator('dialog').waitFor({state:'hidden'});
+  assert.deepEqual((await snapshot()).tracks[0].bankControls,bankControls);
+  assert.equal(await page.evaluate(()=>tuneStudio.dirty()),false);
+  assert.ok(await page.isDisabled('#undo'));
+  await page.locator('#roll-motion').fill('93');
+  await page.locator('#roll-motion').press('Tab');
+  assert.deepEqual(await download(page,'#preset'),bytes);
   assert.equal(await page.evaluate(p=>tuneStudio.load(p),initial),true);
   await page.setInputFiles('#patch-file',{name:'Recall.vstpreset',mimeType:'application/octet-stream',buffer:bytes});
-  await page.waitForFunction(()=>tuneStudio.snapshot().tracks[0].bankControls?.motion===Math.fround(.93));
+  await page.waitForFunction(()=>tuneStudio.snapshot().tracks[0].bankControls?.motion===Math.fround(.9278));
   assert.deepEqual(JSON.parse(await download(page,'#save')),exact);
   assert.equal(await page.evaluate(p=>tuneStudio.load(p),initial),true);
 }
