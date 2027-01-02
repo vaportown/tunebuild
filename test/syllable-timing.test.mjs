@@ -22,6 +22,17 @@ test('advance consonants and delay vowels without retiming a pitch, rest, or hel
   assert.notDeepEqual(changed,pcm);
 });
 
+test('reused note tuples can receive independent syllable edits',()=>{
+  const row=Object.freeze([55,.4,'ma']),line=[row,[null,.3,''],row];
+  const edited=timeSyllables(line,[{index:1,earlyMs:35,delayMs:20}]);
+  assert.deepEqual(edited[0],row);
+  assert.deepEqual(edited[2][2],{ipa:'ma',earlyMs:35,delayMs:20});
+  const pair=timeSyllables(line,[{index:0,delayMs:12},{index:1,earlyMs:16}]);
+  assert.deepEqual(pair[0][2],{ipa:'ma',earlyMs:0,delayMs:12});
+  assert.deepEqual(pair[2][2],{ipa:'ma',earlyMs:16,delayMs:0});
+  assert.equal(line[0][2],'ma');
+});
+
 test('aggressive offsets preserve a nucleus even when sung syllables touch',()=>{
   const line=timeSyllables([[57,.04,'sɑ'],[57,.04,'sti'],[57,.04,'ɑ']],
     [0,1,2].map(index=>({index,delayMs:90,earlyMs:90})));

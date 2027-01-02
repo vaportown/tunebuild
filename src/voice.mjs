@@ -33,7 +33,8 @@ export function timeSyllables(line, edits) {
   const score = plan(line, lead);
   if (score.notes[0].speech) throw Error('Choose a sung line to edit consonants.');
   if (!Array.isArray(edits) || edits.length > line.length) throw Error('Check the syllable edits.');
-  const next = structuredClone(line);
+  // Two notes may share an input tuple and still need different offsets.
+  const next = line.map(row => structuredClone(row));
   const rows = next.filter(([key,,text]) => key !== null && text !== '-');
   const seen = new Set();
   for (const {index, earlyMs = 0, delayMs = 0} of edits) {
