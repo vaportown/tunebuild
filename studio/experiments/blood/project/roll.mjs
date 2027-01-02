@@ -6,6 +6,31 @@ export const MAX_PPQ=32767;
 export const MAX_EVENTS=65536;
 export const BEND=128,PROGRAM=129;
 
+// Pedal intervals are half-open. Controller reset also lifts the pedal.
+// Playback and the in-track comparison use the same audible note lengths.
+export function releaseTime(track,ticks) {
+  if (track.instrument==='kit' || track.bank?.kind==='kit') return tick=>tick;
+  const sustain=[];
+  let pedal;
+  for (const {tick,controller,value} of track.controls??[]) {
+    if (controller===64 && value>=64) pedal??=tick;
+    if (pedal!==undefined && (controller===121 || (controller===64 && value<64))) {
+      sustain.push([pedal,tick]);
+      pedal=undefined;
+    }
+  }
+  if (pedal!==undefined) sustain.push([pedal,ticks]);
+  return tick=>{
+    let lo=0,hi=sustain.length;
+    while (lo<hi) {
+      const mid=(lo+hi)>>1;
+      if (sustain[mid][1]<=tick) lo=mid+1;
+      else hi=mid;
+    }
+    return lo<sustain.length && sustain[lo][0]<=tick?sustain[lo][1]:tick;
+  };
+}
+
 // Track names are untrusted MIDI metadata. Keep printable text, including
 // international names, but no markup, bidi overrides or source URLs.
 export function validTrackName(name) {

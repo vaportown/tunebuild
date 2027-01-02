@@ -1,6 +1,7 @@
 import {applyPatch,effectivePatch} from './project/texel.mjs';
 import {validateProject} from './project/index.mjs';
 import {clock} from './project/clock.mjs';
+import {releaseTime} from './project/roll.mjs';
 import {createJobs} from './audio/jobs.mjs';
 import {rate,rollSpan} from './audio/timing.mjs';
 
@@ -22,7 +23,8 @@ export function comparisonSpan({project,lane,bar,loopStart,loopEnd}) {
   const cutoff=Math.floor(time.tickAt(time.secondsAt(startTick)+12));
   const endTick=Math.min(loop?loopEnd:time.ticks,cutoff);
   if (track.muted || !track.level) throw Error('Unmute the track and raise its level to hear this comparison.');
-  if (!track.events.some(e=>e.start<endTick && e.start+e.duration>startTick))
+  const release=releaseTime(track,time.ticks);
+  if (!track.events.some(e=>e.start<endTick && release(e.start+e.duration)>startTick))
     throw Error('Choose a loop or bar with notes on this track. The comparison plays up to 12 seconds.');
   return {startTick,endTick};
 }

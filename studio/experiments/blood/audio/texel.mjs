@@ -22,7 +22,10 @@ export function trackSound(track,texel) {
   if (track.bank) {
     const file=track.bank,controls={color:track.color/100,motion:track.motion/100};
     const create=file.format==='TXM1'?texel.createMovementEngine:texel.createInstrumentEngine;
-    return {create:()=>create(prepared(texel,file),rate,controls),hit:0,tail:rate*2};
+    // Kit voices ignore key-up. At the lowest playback rate a 1.25 s
+    // source can take sixteen times as long to reach its last frame.
+    const hit=file.kind==='kit'?rate*1.25*16:0;
+    return {create:()=>create(prepared(texel,file),rate,controls),hit,tail:rate*2};
   }
   const patch=effectivePatch(track,{texel});
   // Texture voices ignore key pitch. Shift the patch's +/-24 st tune knob.

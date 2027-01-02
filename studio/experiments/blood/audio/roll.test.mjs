@@ -120,6 +120,44 @@ test('Texel tracks use independent voice IDs, sustain, and sample-timed wheel an
 });
 
 const moduleName='tunebuild/texel';
+const getTexel=()=>import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+function bankSong(bank,events,controls=[]) {
+  const p={...project('texel',events,4),bpm:120,ppq:480};
+  Object.assign(p.tracks[0],{bank,controls});
+  return p;
+}
+
+function compareThirdBar(p,texel,audible) {
+  const [,,continuous]=renderBlocks(p,{texel});
+  const seek=renderBlocks(p,{texel,startTick:3840}).next().value;
+  assert.equal(playing(continuous.left),audible,'continuous playback');
+  assert.equal(playing(seek.left),audible,'seek');
+  assert.deepEqual(seek.left,continuous.left);
+  assert.deepEqual(seek.right,continuous.right);
+}
+
+test('a slow Texel kit hit can outlast the key and two whole bars',{skip:!moduleName},async()=>{
+  const texel=await getTexel();
+  const channels=[Float32Array.from({length:30000},(_,i)=>.22*Math.sin(i*2*Math.PI*261.6/24000))];
+  const kit=texel.fitInstrument([{key:60,sampleRate:24000,channels}],{kind:'kit',method:'sample'});
+  compareThirdBar(bankSong(kit,[note(0,48,36,112)]),texel,true);
+});
+
+test('a pedal-latched voice gives way before a physically held key, including on seek',{skip:!moduleName},async()=>{
+  const texel=await getTexel(),file=texel.movementExample(4);
+  const events=[note(0,5800,60,112),...[1,2,3,4].map(i=>note(i*40,20,60+i,112))];
+  for (const controller of [64,121]) {
+    const controls=[{tick:0,controller:64,value:127},{tick:600,controller,value:0}];
+    compareThirdBar(bankSong(file,events,controls),texel,true);
+  }
+});
+
+test('a seek cannot revive a stolen voice after the shorter competing notes have ended',{skip:!moduleName},async()=>{
+  const texel=await getTexel(),file=texel.movementExample(4);
+  const events=[note(0,5800,60,112),...[490,370,250,120].map((d,i)=>note((i+1)*40,d,61+i,112))];
+  compareThirdBar(bankSong(file,events),texel,false);
+});
+
 test('the builder compares the loop or visible bar, including held keys, for at most 12 seconds',()=>{
   const p={...project('epiano',[note(345,45)],12),ppq:120,bpm:120,
     meters:[{tick:0,numerator:3,denominator:4},{tick:540,numerator:5,denominator:8}],
@@ -136,8 +174,20 @@ test('the builder compares the loop or visible bar, including held keys, for at 
   assert.throws(()=>comparisonSpan(s),/level/);
 });
 
+test('the builder compares a note held into the loop by the sustain pedal',()=>{
+  const p={...project('epiano',[note(0,48)],3),bpm:120,ppq:480};
+  p.tracks[0].controls=[{tick:0,controller:64,value:127},{tick:3840,controller:64,value:0}];
+  const span={loopStart:1920,loopEnd:3840,lane:0,project:p};
+  assert.deepEqual(comparisonSpan(span),{startTick:1920,endTick:3840});
+  p.tracks[0].controls[1]={tick:1920,controller:121,value:0};
+  assert.throws(()=>comparisonSpan(span),/notes/);
+  p.tracks[0].instrument='kit';
+  p.tracks[0].controls.pop();
+  assert.throws(()=>comparisonSpan(span),/notes/);
+});
+
 test('a seek and solo audition choose the same alternating take as the full performance',{skip:!moduleName},async()=>{
-  const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+  const texel=await getTexel();
   const sources=[.0685,.137].map(f=>({key:60,sampleRate:24000,
     channels:[Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*f)*Math.exp(-i/4800))]}));
   const bank=texel.fitInstrument(sources,{method:'sample',alternate:true});
@@ -155,7 +205,7 @@ test('a seek and solo audition choose the same alternating take as the full perf
 });
 
 test('all three movement engines follow note expression, seek, and restore the same samples',{skip:!moduleName},async()=>{
-  const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+  const texel=await getTexel();
   for (const index of [0,4,8]) {
     const bank=texel.movementExample(index),p=project('texel',[note(280,431,bank.root)],2);
     p.tracks[0].bank=bank;
@@ -170,7 +220,7 @@ test('all three movement engines follow note expression, seek, and restore the s
   }
 });
 test('Texel keeps a chord sounding on both sides of a bar line',{skip:!moduleName},async()=>{
-  const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+  const texel=await getTexel();
   const p=project('texel',[note(428,123,60),note(428,94,66)],2);
   const [first,second]=renderBlocks(p,{texel});
   assert.ok(playing(first.left) && playing(second.left));
@@ -350,7 +400,7 @@ test('turning off a repeating range continues from the audible tick on the secon
 });
 
 test('seeking into a long Texel hit or held voice preserves its original attack and phase',{skip:!moduleName},async()=>{
-  const texel=await import(moduleName==='tunebuild/texel'?moduleName:pathToFileURL(moduleName));
+  const texel=await getTexel();
   for (const mode of ['hit','note']) {
     const patch=texel.validatePatch({...texel.presets[0],mode,duration:8,time:1});
     const p={...project('texel',[note(0,mode==='hit'?120:5400,Math.round(patch.root),110)],3),ppq:480,bpm:120};
