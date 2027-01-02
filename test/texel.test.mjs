@@ -6,7 +6,38 @@ import {
   classId, createEngine, decodePatch, encodePatch, encodeWav, fit, fitAsync, modes,
   presets, readPreset, readWav, render, validatePatch, vstPreset, compactPatch,
   design, readDesign, parameters, fitVocoder, freezeVocoder, fitNoiseLayer,
+  movementCatalog, movementExample, fitInstrument, performanceState, performancePreset, readPerformancePreset,
+  prepareInstrument, createInstrumentEngine, prepareMovement, createMovementEngine,
+  readPerformanceProgram, isPerformancePreset,
 } from 'tunebuild/texel';
+
+test('the Texel entry exports playable instruments and self-contained host state', () => {
+  assert.equal(movementCatalog.length, 12);
+  const channels = [Float32Array.from({length: 12000}, (_, i) => .25 * Math.sin(i * .183) * Math.exp(-i / 4800))];
+  const instrument = fitInstrument([{key: 60, channels, sampleRate: 24000}], {method: 'sample'});
+  for (const program of [instrument, movementExample(4)]) {
+    const controls = {color: .25, motion: .875};
+    const preset = performancePreset(program, controls);
+    assert.ok(isPerformancePreset(preset));
+    assert.deepEqual(readPerformanceProgram(preset), {program, controls});
+    const file = readPerformancePreset(preset);
+    assert.deepEqual(file, program);
+    const state = performanceState(file, controls);
+    assert.deepEqual(preset.slice(48, 48 + state.length), state);
+    assert.equal(new TextDecoder().decode(state.slice(0, 4)), 'TXP1');
+    const player = file.format === 'TXI1' ? createInstrumentEngine(prepareInstrument(file)) :
+      createMovementEngine(prepareMovement(file));
+    const l = new Float32Array(9600), r = l.slice();
+    player.on(60, .72, 3);
+    player.pressure(.5, 3);
+    player.process(l, r);
+    assert.ok(l.some(x => Math.abs(x) > .001));
+    assert.ok(r.every(Number.isFinite));
+    player.off(60, 3);
+    player.reset();
+    assert.equal(player.active(), false);
+  }
+});
 
 test('the six original factory VST3 files keep their bytes and order', () => {
   // Complete preset digests from the TXL1 SDK at e90fb7c.

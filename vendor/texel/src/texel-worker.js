@@ -3,10 +3,14 @@ import {fit} from './fit.mjs'
 import {bounce} from './engine.mjs'
 import {encodeWav} from './wav.mjs'
 import {audition} from './audition.mjs'
+import {makerJob,buffers} from './maker-worker.mjs'
 
 self.onmessage = ({data}) => {
   try {
-    if (data.type === 'export') {
+    if (data.type === 'maker') {
+      const result=makerJob(data,stage=>self.postMessage({stage}))
+      self.postMessage({result},[...buffers(result)])
+    } else if (data.type === 'export') {
       const {format = 'pcm24',...note} = data.options
       const wav = encodeWav(bounce(data.patch,note),note.sampleRate,{format})
       self.postMessage({wav},[wav.buffer])

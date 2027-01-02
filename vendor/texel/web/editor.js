@@ -459,7 +459,7 @@ import {strikeDetail,strikeStart} from '../src/strike.mjs'
       this.onBlur()
       this.send(8, i)
     }
-    update({name, values, root, duration, factory, playing = -1, envelope, catalog, detail,
+    update({name, values, root, duration, factory, playing = -1, envelope, catalog, detail, programKind = 0,
             source, captured, hardness, damping}) {
       if (source !== undefined && (source !== this.source || this.currentHardness !== hardness ||
           this.currentDamping !== damping)) {
@@ -488,14 +488,39 @@ import {strikeDetail,strikeStart} from '../src/strike.mjs'
           group.append(new Option(program.name, String(i)))
         })
       }
-      if (detail !== undefined && this.detail !== detail) {
+      if (detail !== undefined && (this.detail !== detail || this.programKind !== programKind)) {
+        this.programKind = programKind
         this.detail = detail
         this.map = detail ? plot(detail) : null
         const count = (n,label) => n+' '+label+(n === 1 ? '' : 's')
         this.get('.layers').textContent = this.map ? [
           this.map.tones && count(this.map.tones, 'tone'), this.map.bands && count(this.map.bands, 'band'),
-        ].filter(Boolean).join(' · ') : 'Neural'
-        this.get('input[data-id="21"]').disabled = !this.map
+        ].filter(Boolean).join(' · ') : ['Neural','Keys','Kit','Coupled bodies','Phase','Grain cloud'][programKind]
+        const movement = programKind >= 3
+        this.get('input[data-id="21"]').disabled = !this.map && !movement
+        const notes = movement ? {
+          2: 'Adjust material, frequency ratio, or grain length.',
+          3: 'Adjust the rate of the recorded path.',
+          4: 'Stretch the path without changing pitch.',
+          6: 'Adjust coupling, feedback, or scatter.',
+          21: 'Blend toward the source sound.',
+          30: 'Lower Color on softer keystrokes.',
+          33: 'Follow the path back and forth. Switch off to hold its last position.',
+        } : programKind ? {
+          3: 'Lower for tremolo, or raise for vibrato.',
+          4: 'Change length and pitch together, like tape speed.',
+          6: 'Adjust the brightness of each layer.',
+          31: 'Change speed and pitch together by key.',
+        } : {}
+        for (const i of [2,3,4,6,21,30,31,33]) {
+          const input = this.get('input[data-id="'+i+'"]')
+          const label = input.closest('label')
+          const name = i===21 && movement ? 'Source' : names[i]
+          label.firstElementChild.textContent = name
+          input.setAttribute('aria-label', name)
+          label.title = notes[i] ?? help[i]
+          input.setAttribute('aria-description', label.title)
+        }
       }
       this.get('.group').textContent = this.catalog[factory]?.group ?? 'Custom'
       if (factory < 0) {
@@ -534,7 +559,13 @@ import {strikeDetail,strikeStart} from '../src/strike.mjs'
       this.all('.knob input').forEach(input => {
         const i = Number(input.dataset.id)
         const dial = input.parentElement, v = this.values[i]
-        const unit = units(i, v, this.values[7])
+        let unit = units(i, v, this.values[7])
+        if (this.programKind && i === 11 && this.values[7] !== 0) {
+          unit = this.programKind < 3 ? duration(.085*2**(8*v-4)) :
+            duration((this.programKind === 4 ? .82 : 1.6)*2**(4*v-2))
+        }
+        if (this.programKind >= 3 && i === 2) unit = signed((v-.5)*100)+'%'
+        if (this.programKind >= 3 && i === 3) unit = Number((2 ** (2*v-1)).toFixed(2))+'×'
         if (i === 11 || i === loop || i === 34) input.disabled = this.values[7] === 0
         if (i === 20) input.disabled = this.values[7] !== .5
         if (i === 31) input.disabled = this.values[7] === 1

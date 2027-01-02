@@ -189,11 +189,15 @@ export function bounce(patch: Patch, options?: NoteOptions): Stereo
 
 export interface Player extends Instrument {
   node: AudioWorkletNode
+  on(key: number, velocity?: number, id?: number, repeat?: number): void
+  move(x: number, y: number): void
+  follow(): void
   stop(): void
   dispose(): void
 }
 export interface PlayerOptions {
   patch?: Patch
+  plan?: InstrumentPlan | MovementPlan
   note?: {key: number, velocity?: number, id?: number}
   destination?: AudioNode
   workletURL?: string | URL
@@ -221,3 +225,139 @@ export interface EditorOptions extends Pick<PlayerOptions, 'destination' | 'work
   onError?: (error: Error) => void
 }
 export function connectEditor(editor: HTMLElement, options?: EditorOptions): EditorConnection
+
+/** A short isolated take. Keys and velocities are MIDI values. */
+export type Take = {wav: Uint8Array} | {channels: readonly Float32Array[], sampleRate: number}
+export type InstrumentSource = Take & {key: number, velocity?: number, technique?: string, priority?: number}
+export interface TakeAnalysis {
+  audio: Stereo
+  pitch: number | null
+  start: number
+  seconds: number
+}
+export function readInstrumentTake(wav: Uint8Array): TakeAnalysis
+export function fitAlternatives(source: Take & {key?: number}, options?: {name?: string, onProgress?: (text: string) => void}): {
+  original: Stereo
+  choices: {label: string, patch: Patch, audio: Stereo, bytes: number, error: number}[]
+  sampleRate: number
+  root: number
+}
+export type InstrumentKind = 'keys' | 'kit'
+export type InstrumentMethod = 'fit' | 'hybrid' | 'sample'
+export interface InstrumentOptions {
+  name?: string
+  kind?: InstrumentKind
+  method?: InstrumentMethod
+  quality?: Quality
+  attackMs?: 0 | 12 | 24 | 48 | 96
+  budgetBytes?: number
+  blend?: boolean
+  alternate?: boolean
+  sustain?: boolean
+  technique?: string
+  onProgress?: (info: {index: number, pitch: number | null, start: number, level: number}) => void
+}
+export interface InstrumentFile extends Required<Omit<InstrumentOptions,'onProgress'|'quality'|'budgetBytes'>> {
+  format: 'TXI1'
+  takes: {key: number, velocity: number, technique: string, level: number, state: string, clip: number, gain: number}[]
+  clips: string[]
+}
+export interface InstrumentNote {key: number, velocity: number, repeat?: number}
+export interface InstrumentZone {key: number, velocity: number, low: number, high: number}
+export interface InstrumentPlan {
+  format: 'Texel plan 1'
+  name: string
+  kind: InstrumentKind
+  method: InstrumentMethod
+  blend: boolean
+  sustain: boolean
+  keys: number[]
+  repeats: number
+  zones: (InstrumentZone & {state: string, variant: number, audio: Stereo, level: number, corr: number,
+    loop: {end: number, jump: number, fade: number}})[]
+}
+export interface InstrumentRack {
+  name: string
+  kind: InstrumentKind
+  keys: number[]
+  zones: (InstrumentZone & {state: Uint8Array, gain: number})[]
+  trim: number
+}
+export function fitInstrument(sources: readonly InstrumentSource[], options?: InstrumentOptions): InstrumentFile
+export function validateInstrument(input: unknown): InstrumentFile
+export function readInstrument(bytes: Uint8Array): InstrumentFile
+export function prepareInstrument(input: InstrumentFile, options?: {onProgress?: (key: number, variant: number) => void}): InstrumentPlan
+export function instrumentNote(plan: InstrumentPlan, note: InstrumentNote): Stereo
+export function renderInstrument(file: InstrumentFile | InstrumentPlan, options?: RenderOptions & PerformanceControls & {repeat?: number}): Stereo
+export function instrumentPreset(plan: InstrumentPlan, note: InstrumentNote): Uint8Array
+export function instrumentRack(plan: InstrumentPlan, options?: {repeat?: number, onProgress?: (count: number, total: number) => void}): InstrumentRack
+export interface LayerEngine extends Omit<Engine,'set'|'setPatch'> {
+  on(key: number, velocity?: number, id?: number, repeat?: number): void
+}
+export type PerformanceControls = Partial<Pick<Controls,'color'|'motion'>>
+export function createInstrumentEngine(plan: InstrumentPlan, sampleRate?: number, controls?: PerformanceControls): LayerEngine
+
+export type MovementMode = 'body' | 'phase' | 'grains'
+export const movementCatalog: readonly Readonly<{name: string, mode: MovementMode}>[]
+export function movementExample(index: number): MovementFile
+export type GesturePoint = [seconds: number, x: number, y: number]
+export type MovementControls = [a: number, b: number, mix: number, modulation: number]
+export interface MovementFile {
+  format: 'TXM1'
+  name: string
+  mode: MovementMode
+  root: number
+  seed: number
+  controls: MovementControls
+  points: GesturePoint[]
+  sources: string[]
+}
+export interface MovementPlan extends Omit<MovementFile,'format'|'sources'> {
+  format: 'Texel motion 1'
+  sampleRate: number
+  audio?: Stereo[][]
+  exciteKey?: number
+  state?: Uint8Array
+}
+export interface MovementEngine extends Omit<Engine,'setPatch'> {
+  move(x: number, y: number): void
+  follow(): void
+}
+export function movement(options?: Partial<Pick<MovementFile,'name'|'mode'|'seed'|'root'>> & {
+  controls?: Readonly<MovementControls>
+  points?: readonly Readonly<GesturePoint>[]
+  sources?: readonly Patch[]
+}): MovementFile
+export function validateMovement(input: unknown): MovementFile
+export function readMovement(bytes: Uint8Array): MovementFile
+export function prepareMovement(input: MovementFile, sampleRate?: number): MovementPlan
+export function createMovementEngine(plan: MovementPlan, sampleRate?: number, controls?: PerformanceControls): MovementEngine
+export function renderMovement(input: MovementFile | MovementPlan, options?: RenderOptions & PerformanceControls): Stereo
+export function movementPreset(input: MovementFile | MovementPlan, options?: RenderOptions & PerformanceControls): Uint8Array
+
+export type PlayableFile = InstrumentFile | MovementFile
+export interface MakerOptions extends Pick<PlayerOptions,'destination'|'workletURL'> {
+  context?: AudioContext
+  workerURL?: string | URL
+  applyLabel?: string
+  onApply?: (file: PlayableFile, report: (message: string, error?: boolean) => void) => boolean | void
+  onEdit?: (patch: Patch) => void
+  onMix?: (file: PlayableFile, signal: AbortSignal) => Promise<{current: Stereo, edited: Stereo, sampleRate: number}>
+  onRack?: (rack: InstrumentRack) => Promise<ArrayBuffer | Uint8Array>
+  onSet?: (program: PlayableFile, state: Uint8Array, note: {key: number, velocity: number, repeat: number}) => Promise<ArrayBuffer | Uint8Array>
+  onDownload?: (name: string, bytes: Uint8Array) => void | Promise<void>
+}
+export interface MakerConnection {
+  open(options?: {patch?: Patch, program?: PlayableFile | Uint8Array}): void | Promise<boolean | void>
+  close(): void
+  dispose(): void
+}
+export function connectMaker(options?: MakerOptions): MakerConnection
+export interface PerformanceOptions extends PerformanceControls {onProgress?: (key: number, variant: number) => void}
+export function performanceState(input: PlayableFile, options?: PerformanceOptions): Uint8Array
+export function performancePreset(input: PlayableFile, options?: PerformanceOptions): Uint8Array
+export function readPerformancePreset(bytes: Uint8Array): PlayableFile
+/** Read the editable file plus Color and Motion, before host automation. */
+export function readPerformanceProgram(bytes: Uint8Array): {program: PlayableFile, controls: Required<PerformanceControls>}
+/** Checks the component signature. An invalid VST3 container throws. */
+export function isPerformancePreset(bytes: Uint8Array): boolean

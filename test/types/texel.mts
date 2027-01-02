@@ -4,7 +4,25 @@ import {
   fit, fitAsync, knobs, modes, presets, readPreset, readWav, render, validatePatch, vstPreset,
   compactPatch, comparison, exportWav, fitNoiseLayer, fitWithPreview, freezeVocoder, fitVocoder, type DetailedPatch,
   type EditorConnection, type Engine, type FitOptions, type Mode, type Patch, type Player,
+  connectMaker, movementExample, prepareMovement, createMovementEngine, fitInstrument, prepareInstrument,
+  performancePreset, readPerformancePreset, readPerformanceProgram, type PlayableFile, type MakerConnection,
 } from 'tunebuild/texel';
+
+export async function playFile(context: AudioContext, wav: Uint8Array) {
+  const file: PlayableFile = readPerformancePreset(performancePreset(movementExample(2)));
+  const maker: MakerConnection = connectMaker({context, onApply: sound => sound.name === file.name});
+  await maker.open({program: file});
+  maker.dispose();
+  const {controls} = readPerformanceProgram(performancePreset(file, {color: .3, motion: .75}));
+  const motion = createMovementEngine(prepareMovement(movementExample(4), context.sampleRate), context.sampleRate, controls);
+  motion.move(.55, .32);
+  motion.follow();
+  const plan = prepareInstrument(fitInstrument([{key: 60, wav}], {method: 'hybrid', attackMs: 24}));
+  const player = await createTexel(context, {plan});
+  player.on(60, .7, 12, 0);
+  player.off(60, 12);
+  player.dispose();
+}
 
 export function convert(bytes: Uint8Array, mode: Mode = modes[0]): Uint8Array {
   const {channels, sampleRate} = readWav(bytes, {start: .1, seconds: .25});
