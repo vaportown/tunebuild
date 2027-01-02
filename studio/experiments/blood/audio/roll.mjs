@@ -3,8 +3,8 @@
 import {feltNote} from './felt.mjs';
 import {patches,renderNote} from 'vapor-music/audio';
 import {clock} from '../project/clock.mjs';
-import {BEND} from '../project/roll.mjs';
-import {effectivePatch} from '../project/texel.mjs';
+import {BEND,releaseTime} from '../project/roll.mjs';
+import {trackSound} from './texel.mjs';
 import {frameAt,rate,rollSpan} from './timing.mjs';
 
 // GM percussion 35..81. Related drums share the closest sound in k909.
@@ -31,38 +31,22 @@ function bends(frame,controls) {
 function performance(frame,ticks,track,soloEvent) {
   const controls=track.controls??[];
   const curve=bends(frame,track.instrument==='kit'||track.instrument==='texel'?[]:controls);
-  // A pedal held at key-up defers the release until the next pedal lift.
-  const sustain=[];
-  let pedal;
-  for (const {tick,controller,value} of controls) {
-    if (controller===64 && value>=64) pedal??=tick;
-    if (pedal!==undefined && (controller===121 || (controller===64 && value<64))) {
-      sustain.push([pedal,tick]);
-      pedal=undefined;
-    }
-  }
-  if (pedal!==undefined) sustain.push([pedal,ticks]);
-  function release(tick) {
-    let lo=0,hi=sustain.length;
-    while (lo<hi) {
-      const mid=(lo+hi)>>1;
-      if (sustain[mid][1]<=tick) lo=mid+1;
-      else hi=mid;
-    }
-    return lo<sustain.length && sustain[lo][0]<=tick?sustain[lo][1]:tick;
-  }
+  const release=releaseTime(track,ticks);
   let change=0;
-  const notes=[];
+  const notes=[],repeats=track.bank?.format==='TXI1'?new Uint32Array(128):null;
   for (const [id,event] of track.events.entries()) {
+    const key=Math.min(127,Math.max(0,event.pitch+track.transpose));
+    const repeat=repeats?.[key];
+    if (repeats) repeats[key]++;
     if (soloEvent>=0 && id!==soloEvent) continue;
     const at=frame(event.start);
     while (curve[change+1]?.at<=at) change++;
     const point=curve[change];
     const phase=point.phase+(at-point.at)*point.ratio;
-    const keyUp=event.start+event.duration;
-    const end=frame(track.instrument==='kit'?keyUp:release(keyUp));
-    const key=Math.min(127,Math.max(0,event.pitch+track.transpose));
-    notes.push({id,key,at,end:Math.max(at+1,end),velocity:event.velocity,shift:point.shift,phase,change});
+    const upTick=event.start+event.duration,endTick=release(upTick);
+    const up=frame(upTick),end=Math.max(at+1,frame(endTick));
+    notes.push({id,key,repeat,at,up,end,tick:event.start,upTick,endTick,
+      velocity:event.velocity,shift:point.shift,phase,change});
   }
   return {notes,curve,changes:controls.map(c=>({...c,at:frame(c.tick)}))};
 }
@@ -171,26 +155,29 @@ function webVoice(track,notes,curve,cache) {
 }
 
 function texelVoice(track,notes,changes,texel,from) {
-  if (!texel?.createEngine) throw Error('Load the Texel engine to play this track.');
-  const patch=effectivePatch(track,{texel});
-  if (patch.mode==='texture') patch.tune=Math.min(1,Math.max(0,patch.tune+track.transpose/48));
-  const timeline=[];
-  // Texel can stretch a hit by 4x and release a key for up to 15.36 s.
-  // Key-up alone doesn't stop a hit. Preserve each reachable attack time.
-  const tail=Math.ceil(rate*(2+.24*2**(12*(patch.release??.5)-6)));
-  const hit=patch.mode==='hit'?Math.ceil(rate*4*patch.duration):0;
-  for (const note of notes) {
-    if (Math.max(note.end,note.at+hit)+tail<=from) continue;
-    timeline.push({at:note.at,order:2,note},{at:note.end,order:0,note});
-  }
-  const firstAttack=timeline[0]?.at??Infinity;
-  for (const change of changes) {
-    if ([1,BEND,121].includes(change.controller)) timeline.push({...change,order:1});
-  }
-  // Release before a new attack at the same sample. The note id keeps
-  // overlapping copies of the same key independent.
-  timeline.sort((a,b)=>a.at-b.at || a.order-b.order);
+  const {create,hit,tail}=trackSound(track,texel);
+  // Replay every attack from the first potentially audible voice onward.
+  // A later, shorter note may have stolen that voice before the seek.
+  const first=notes.findIndex(n=>Math.max(n.end,n.at+hit)+tail>from);
+  if (first<0) return ()=>false;
+  const firstAttack=notes[first].at,timeline=[];
   let engine,next=0;
+  function startVoice() {
+    engine=create();
+    for (let i=first;i<notes.length;i++) {
+      const note=notes[i];
+      // An engine with a damper prioritizes held keys over latched notes.
+      // Only engines without a damper need deferred key-up events.
+      const up=engine.pedal?{at:note.up,tick:note.upTick}:{at:note.end,tick:note.endTick};
+      timeline.push({at:note.at,tick:note.tick,order:2,note},{...up,order:1,note});
+    }
+    for (const change of changes) {
+      if ([1,64,BEND,121].includes(change.controller)) timeline.push({...change,order:0});
+    }
+    // Several ticks can share a sample. Only at the same tick should
+    // the pedal precede key-up and a release precede the next attack.
+    timeline.sort((a,b)=>a.at-b.at || a.tick-b.tick || a.order-b.order);
+  }
   function process(start,end,left,right) {
     let at=start;
     while (next<timeline.length && timeline[next].at<=end) {
@@ -198,18 +185,19 @@ function texelVoice(track,notes,changes,texel,from) {
       if (stop>at) engine.process(left.subarray(at-start,stop-start),right.subarray(at-start,stop-start));
       at=stop;
       const {note,controller,value}=event;
-      if (event.order===0) engine.off(note.key,note.id);
-      else if (event.order===2) engine.on(note.key,note.velocity/127,note.id);
+      if (event.order===1) engine.off(note.key,note.id);
+      else if (event.order===2) engine.on(note.key,note.velocity/127,note.id,note.repeat);
       else if (controller===1) engine.wheel?.(value/127);
+      else if (controller===64) engine.pedal?.(value>=64);
       else if (controller===BEND) engine.bend?.(bend(value));
-      else {engine.bend?.(0);engine.wheel?.(0);}
+      else {engine.pedal?.(false);engine.bend?.(0);engine.wheel?.(0);}
     }
     if (at<end) engine.process(left.subarray(at-start),right.subarray(at-start));
   }
   return (start,end,left,right)=>{
     if (!engine) {
-      if (next===timeline.length || firstAttack>=end) return false;
-      engine=texel.createEngine(patch,rate);
+      if (timeline.length || firstAttack>=end) return false;
+      startVoice();
       // Advance the original envelopes and oscillator phase in fixed-size
       // chunks. A sustained voice can start hundreds of bars before a seek.
       if (firstAttack<start) {

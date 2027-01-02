@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; worker-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; worker-src blob:">
 <title>TuneBuild Studio</title>
 <style>
 :root{color-scheme:dark;--ink:#eff2f6;--quiet:#a5acbb;--line:#30343f;--panel:#171a21;--accent:#5cdbb8;font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
@@ -235,6 +235,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <section id="instrument">
 <span id="voice">Track 1</span>
 <select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="felt">Felt upright</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
+<button id="build-instrument" hidden aria-haspopup="dialog">Build instrument</button>
 <div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
 <button id="import">Load patch</button><button id="preset">Save patch</button></div>
 <div class="row" id="roll-mix"><input id="track-name" maxlength="96" placeholder="Name track" aria-label="Track name">

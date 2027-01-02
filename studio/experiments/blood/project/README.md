@@ -81,6 +81,7 @@ Call `asRoll(project)` to convert a grid to version 3 at 480 ticks per beat. It 
 | `preset` | Factory index from 0 to 59 |
 | `hold` | Optional boolean on Texel tracks. In a grid it holds a key until the next attack or song end. In a piano roll each event supplies its duration. |
 | `patch` | Optional Texel patch that overrides the factory sound |
+| `bank` | Optional Texel 0.4 instrument (TXI1 key map or kit, TXM1 movement). Choose either `bank` or `patch` on a Texel track. |
 
 Pass the public module as `{texel}` to open, edit, or save a project containing a Texel track. A build without Texel rejects that project before changing the open document.
 
@@ -116,4 +117,8 @@ Studio sums the ticks in each tempo segment times the segment’s microseconds p
 
 ## Texel presets
 
-Use `readPatch(file,{texel,signal})` from `texel.mjs` to open a Texel web download (`.texel.json`), a TXL1 or TXL2 component (`.txl`), or Texel `.vstpreset` up to 1 MiB. Call `applyPatch(track,patch,{texel})` to import the sound or `applyFactory(track,index,{texel})` to replace it with a factory preset. Both return a new Texel track with color and motion rounded to whole percentages. Export the current sound with `texel.vstPreset(effectivePatch(track,{texel}))`. Track level, transpose, and mute stay in the project.
+Use `readPatch(file,{texel,signal})` from `texel.mjs` to open a Texel patch (`.texel.json` or `.txl`, up to 1 MiB), instrument (`.texel.json`, up to 2 MiB), or Texel `.vstpreset` (up to 23 MiB). A TXP1 preset carries a compiled player. Studio saves only its editable instrument and controls. The entire project must fit in 2 MiB.
+
+Call `applyPatch(track,sound,{texel})` to import the sound or `applyFactory(track,index,{texel})` to replace it with a factory patch. Both return a new Texel track with Color and Motion in whole percentages. Level, transpose, and mute stay in the project.
+
+For a track with a `bank`, export the VST3 preset with `texel.performancePreset(track.bank,{color:track.color/100,motion:track.motion/100})`. For other Texel tracks, call `texel.vstPreset(effectivePatch(track,{texel}))`.

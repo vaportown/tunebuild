@@ -5,6 +5,11 @@ let song;
 self.onmessage=({data})=>{
   const {id,project,soloStep,soloTrack,soloEvent,startTick,endTick}=data;
   try {
+    if (data.preset) {
+      const preset=texel.performancePreset(data.preset,data.controls);
+      self.postMessage({preset},[preset.buffer]);
+      return;
+    }
     if (!data.next) song=renderBlocks(project,{texel,soloStep,soloTrack,soloEvent,startTick,endTick});
     const mix=song?.next().value;
     if (!mix) throw Error('The song has ended.');

@@ -124,21 +124,27 @@ final class TuneDocument: NSDocument, WKUIDelegate, NSOpenSavePanelDelegate {
                           patchExtensions.contains(url.pathExtension.lowercased()))
     }
 
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        !(sender is NSOpenPanel) || url.hasDirectoryPath || Self.acceptsPatch(url)
+    static func acceptsSound(_ url: URL) -> Bool {
+        acceptsPatch(url) || (url.isFileURL && url.pathExtension.lowercased() == "wav")
     }
 
-    // The remaining HTML file input is the Texel patch importer.
+    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        !(sender is NSOpenPanel) || url.hasDirectoryPath || Self.acceptsSound(url)
+    }
+
+    // The Texel builder can select up to six WAV takes at a time.
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
         guard webView === editor?.view, frame.isMainFrame,
               let window = webView.window, window.attachedSheet == nil else { return nil }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json] + Self.patchExtensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.allowedContentTypes = parameters.allowsMultipleSelection ? [.wav] :
+            [.wav, .json] + Self.patchExtensions.compactMap { UTType(filenameExtension: $0) }
         panel.delegate = self
-        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url,
-              Self.acceptsPatch(url) else { return nil }
-        return [url]
+        guard await panel.beginSheetModal(for: window) == .OK, (1...6).contains(panel.urls.count),
+              panel.urls.allSatisfy(Self.acceptsSound) else { return nil }
+        return panel.urls
     }
 
     override func prepareSavePanel(_ panel: NSSavePanel) -> Bool {

@@ -19,7 +19,7 @@ Open `experiments/blood/build/Studio.html` in your browser. Drag a note to chang
 
 | To work on | Start with |
 | --- | --- |
-| Piano roll, section markers, lyrics, steps, and Texel patches | [Use the editor](experiments/blood/README.md) |
+| Piano roll, section markers, lyrics, steps, and Texel instruments | [Use the editor](experiments/blood/README.md) |
 | Saved files, MIDI, and playback | [Studio project format](experiments/blood/project/README.md) |
 | Blood UI or the browser host | [Rebuild the runtime](vendor/blood/README.md) |
 | Mac and iOS | [Build the Apple apps](experiments/apple/README.md) |

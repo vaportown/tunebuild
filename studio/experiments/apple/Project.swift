@@ -35,22 +35,42 @@ struct Export {
               let name = fields["name"], Self.validName(name),
               let text = fields["base64"] else { throw ProjectError.invalidExport }
         let suffix = name.lowercased()
-        let limit = suffix.hasSuffix(".tune.json") ? Project.limit :
-            (suffix.hasSuffix(".vstpreset") ? 1024 * 1024 : 16 * 1024 * 1024)
+        let limit = suffix.hasSuffix(".tune.json") || suffix.hasSuffix(".texel.json") ? Project.limit :
+            (suffix.hasSuffix(".vstpreset") ? 22 * 1024 * 1024 + 76 : 16 * 1024 * 1024)
         guard text.utf8.count <= (limit + 2) / 3 * 4,
               let data = Data(base64Encoded: text), data.count <= limit else { throw ProjectError.invalidExport }
         if suffix.hasSuffix(".tune.json") {
             _ = try Project(data: data)
+        } else if suffix.hasSuffix(".texel.json") {
+            guard let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let kind = file["format"] as? String, kind == "TXI1" || kind == "TXM1",
+                  file["name"] is String, file["key"] == nil else { throw ProjectError.invalidExport }
         } else if suffix.hasSuffix(".wav") {
             guard data.count >= 44, data.starts(with: "RIFF".utf8),
                   data.dropFirst(8).starts(with: "WAVE".utf8) else { throw ProjectError.invalidExport }
         } else if suffix.hasSuffix(".mid") || suffix.hasSuffix(".midi") {
             guard data.count >= 14, data.starts(with: "MThd".utf8) else { throw ProjectError.invalidExport }
         } else if suffix.hasSuffix(".vstpreset") {
-            guard data.count >= 48, data.starts(with: "VST3".utf8) else { throw ProjectError.invalidExport }
+            guard data.count >= 48, data.starts(with: "VST3".utf8),
+                  data.count <= 1024 * 1024 || Self.isPerformance(data) else { throw ProjectError.invalidExport }
         } else { throw ProjectError.invalidExport }
         self.name = name
         bytes = data
+    }
+
+    // Only allow the larger size for the single-component VST3 envelope the
+    // bundled editor writes. The Texel engine validates the state on import.
+    private static func isPerformance(_ data: Data) -> Bool {
+        let size = data.count - 76, table = 48 + size
+        func matches(_ value: Int, at offset: Int, count: Int = 8) -> Bool {
+            (0..<count).allSatisfy { data[offset + $0] == UInt8(truncatingIfNeeded: value >> (8 * $0)) }
+        }
+        return size >= 260 && matches(1, at: 4, count: 4) &&
+            data.dropFirst(8).starts(with: "544558454C314A7D996C8D734EC251A3".utf8) &&
+            matches(table, at: 40) && data.dropFirst(48).starts(with: "TXP1".utf8) &&
+            matches(size, at: 52, count: 4) && data.dropFirst(table).starts(with: "List".utf8) &&
+            matches(1, at: table + 4, count: 4) && data.dropFirst(table + 8).starts(with: "Comp".utf8) &&
+            matches(48, at: table + 12) && matches(size, at: table + 20)
     }
 
     static func validName(_ name: String) -> Bool {

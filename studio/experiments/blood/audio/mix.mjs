@@ -5,7 +5,7 @@ import {renderAudition} from '../../../src/audition-render.mjs';
 import {validateProject} from '../project/index.mjs';
 import {STEPS} from '../project/arrangement.mjs';
 import {auditionSeconds,gateEnd,soundingPitch} from '../project/notes.mjs';
-import {effectivePatch} from '../project/texel.mjs';
+import {trackSound} from './texel.mjs';
 import {renderRoll} from './roll.mjs';
 import {rate} from './timing.mjs';
 export {encodeWav} from './wav.mjs';
@@ -56,11 +56,7 @@ function webTrack(bpm,instrument,notes,audition) {
 }
 
 function texelTrack(texel,track,notes) {
-  if (!texel?.createEngine) throw Error('Load the Texel engine to play this track.');
-  const patch=effectivePatch(track,{texel});
-  // Texture voices ignore key pitch. Shift the patch's +/-24 st tune knob.
-  if (patch.mode==='texture') patch.tune=Math.min(1,Math.max(0,patch.tune+track.transpose/48));
-  const engine=texel.createEngine(patch,rate);
+  const engine=trackSound(track,texel).create();
   let held;
   return (start,boundaries)=>{
     const frames=boundaries.at(-1);

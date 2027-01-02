@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright-core';
-import {launchPlayback} from '../../tests/playback-browser.mjs';
+import {launchPlayback,meterInstrument} from '../../tests/playback-browser.mjs';
 import {createProject,encodeMidi} from './project/index.mjs';
 import {importMidi} from './project/midi-import.mjs';
 
@@ -467,6 +467,45 @@ async function checkRoll(page,snapshot,initial) {
   await page.click('#pattern-mode');
 }
 
+async function checkInstrument(page,snapshot,initial) {
+  const maker=page.locator('texel-maker');
+  const field=id=>maker.locator('#'+id);
+  const done=async()=>{
+    await maker.locator('dialog').waitFor();
+    await field('cancel').waitFor({state:'hidden',timeout:60000});
+    assert.equal(await field('notice').getAttribute('data-error'),null,await field('notice').textContent());
+  };
+  await page.click('#build-instrument');
+  await done();
+  await field('mode').selectOption('phase');
+  await done();
+  await field('play').click();
+  await page.waitForFunction(()=>window.testPlayback());
+  await field('stop').click();
+  // Cancel before the worker can answer and compare again in the same dialog.
+  await maker.evaluate(el=>{
+    const s=el.shadowRoot;
+    s.getElementById('mix').click();
+    s.getElementById('cancel').click();
+  });
+  assert.match(await field('notice').textContent(),/Canceled/);
+  assert.deepEqual(await snapshot(),initial);
+  await field('mix').click();
+  await done();
+  assert.equal(await field('players').locator('button').count(),2);
+  await field('apply').click();
+  await maker.locator('dialog').waitFor({state:'hidden'});
+  const edited=await snapshot();
+  assert.equal(edited.tracks[0].bank.mode,'phase');
+  assert.deepEqual(edited.tracks[0].events,initial.tracks[0].events);
+  const preset=await download(page,'#preset');
+  assert.equal(preset.toString('ascii',48,52),'TXP1');
+  assert.deepEqual(JSON.parse(await download(page,'#save')),edited);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+  assert.equal(await page.evaluate(p=>tuneStudio.load(p),initial),true);
+}
+
 async function studio(page,url,width) {
   const errors=[];
   page.setDefaultTimeout(10000);
@@ -474,6 +513,7 @@ async function studio(page,url,width) {
   page.on('request',request=>{
     if (!/^(file|blob|data):/.test(request.url())) errors.push('Network request '+request.url());
   });
+  await page.addInitScript(meterInstrument);
   await page.addInitScript(capturePlayback);
   await page.goto(url);
   await page.waitForFunction(()=>window.tuneStudio && document.querySelector('#access button') ||
@@ -485,6 +525,8 @@ async function studio(page,url,width) {
   assert.equal(initial.version,3);
   assert.equal(initial.tracks[0].events[0].pitch,60);
   assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
+  assert.equal(await page.isVisible('#build-instrument'),texel);
+  if (texel) await checkInstrument(page,snapshot,initial);
   await checkTimeline(page,snapshot,initial);
   await checkFractionalStart(page,snapshot,initial);
   await checkTiming(page,snapshot,initial);
@@ -554,9 +596,9 @@ async function studio(page,url,width) {
   assert.deepEqual(await download(page,'#wav'),steps);
   await page.click('#pattern-mode');
   await page.fill('#title','Test');
-  await page.locator('#title').pressSequentially(' project');
+  await page.locator('input#title').pressSequentially(' project');
   assert.equal((await snapshot()).title,'Test project');
-  await page.locator('#title').blur();
+  await page.locator('input#title').blur();
   await page.click('#undo');
   assert.deepEqual(await snapshot(),initial);
   assert.ok(await page.isDisabled('#undo'));
