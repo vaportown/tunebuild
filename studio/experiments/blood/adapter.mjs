@@ -1,7 +1,7 @@
 import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
 import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
-import {changeTempo,clock} from './project/clock.mjs';
+import {changeTempo,clock,editableBpm} from './project/clock.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
 import {pattern,writePattern,editPattern,stepSelection,stepGate} from './pattern.mjs';
 import {pianoRoll} from './piano.mjs';
@@ -30,6 +30,7 @@ function playback() {
   return {...selection(),...(roll.shown()?roll.state():stepSelection(project,bar,lane,step))};
 }
 const dirty=()=>encode()!==saved;
+const startingBpm=()=>project.tempos?editableBpm(project.tempos[0].micros):project.bpm;
 
 function report(error) {
   if (error?.name==='AbortError') return;
@@ -61,7 +62,7 @@ function refresh(flags) {
     bank.value=track.patch?'custom':String(track.preset);
   }
   if (typing!=='title') get('title').value=project.title;
-  if (typing!=='bpm') get('bpm').value=project.bpm;
+  if (typing!=='bpm') get('bpm').value=startingBpm();
   get('undo').disabled=!revisions.canUndo;
   get('redo').disabled=!revisions.canRedo;
   get('play').disabled=false;
@@ -94,12 +95,14 @@ function change(next,{open=false,field,group,at=bar,trackIndex=lane,imported=fal
   // Validate before changing history, audio, or the live document.
   const value=asRoll(validateProject(next,options));
   const json=serializeProject(value,options);
+  // Preserve unfinished input such as "126." even when the numeric value
+  // hasn't changed and the refresh below skips adding a history entry.
+  typing=field;
   if (!open && json===encode()) {refresh();return;}
   reading?.abort();
   player.edit();
   report();
   download=undefined;
-  typing=field;
   if (open) {
     project=revisions.reset(value);
     bar=lane=step=0;
@@ -242,7 +245,7 @@ function bindField(key) {
     catch (error) {if (final) report(error);}
     if (final) {
       typing=undefined;
-      field.value=project[key];
+      field.value=key==='bpm'?startingBpm():project.title;
     }
   }
   field.oninput=input;

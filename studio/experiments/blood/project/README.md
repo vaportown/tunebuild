@@ -38,6 +38,8 @@ Optional track fields include `channel` from 0 to 15, initial `program` from 0 t
 
 ### Tempo and meter
 
+Use **Start** to set the opening tempo without changing later tempos. **Start** and **Timing** show enough decimal places to preserve the MIDI value. For example, 126.25 bpm represents 475,248 microseconds per quarter note. If an earlier version saved only a rounded tempo, import the original MIDI file again to recover its timing.
+
 Open **Timing** to edit the tempo or meter. Choose **New** to add a change at the cursor or type a specific tick. A meter change starts a bar, shortening the previous bar if necessary. Notes, controllers, and words keep their original ticks. Studio extends the bar count if the last event needs more space.
 
 Version 3 accepts optional `tempos` and `meters` arrays. Each map starts at tick 0 and contains up to 8,192 entries with strictly increasing integer ticks. This fragment sets 3/4 at 120 bpm, then 7/8 at 60 bpm.
