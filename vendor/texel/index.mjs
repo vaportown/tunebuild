@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 export {fit} from './src/fit.mjs'
+export {canEditStrike, editStrike} from './src/strike.mjs'
+export {strikePreview} from './src/audition.mjs'
 export {extractNoise, fitNoiseLayer} from './src/texture.mjs'
 export {fitVocoder, freezeVocoder, vocode} from './src/vocoder.mjs'
 export {design, readDesign} from './src/design.mjs'

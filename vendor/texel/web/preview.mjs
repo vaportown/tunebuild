@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Play a synchronized pair of excerpts. Switch the gains at the same
+// Play synchronized excerpts. Switch the gains at the same
 // point in the audio clock so the comparison never restarts one side.
 export function comparison({onChange,onPosition,onError}) {
   let context, voices, begin, span, frame, ticket = 0, side = -1
@@ -65,8 +65,10 @@ export function comparison({onChange,onPosition,onError}) {
       context ??= new AudioContext()
       await context.resume()
       if (ticket !== token) return
-      const {original,fitted,sampleRate} = getClip()
+      const {original,fitted,edited,sampleRate} = getClip()
       const pair = fitted ? [original,fitted] : [original]
+      if (fitted && edited) pair.push(edited)
+      if (!pair[next]) return stop()
       voices = []
       for (const [i,channels] of pair.entries()) voices.push(voice(channels,sampleRate,i === next ? 1 : 0))
       span = voices[0].node.buffer.duration

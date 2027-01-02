@@ -95,6 +95,8 @@ Detailed patches require a TXL2 player. Use `compactPatch(patch)` for a TXL1 pla
 
 For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the keyboard and waveform, and `texel-worker.js` for `fitAsync`, `fitWithPreview`, and `exportWav`. `fitWithPreview` returns the patch and a pair of level-matched stereo buffers. The music and voice players do not load Texel.
 
+For a short impact, fit with `quality: 'detailed'`, select Hit, and check `canEditStrike(patch)`. Use `editStrike(patch, {hardness: 0})` for a soft mallet or `hardness: 1` for a hard stick. At `0.5` the original attack stays intact. Pass the fit and the edited patch to `strikePreview` to compare the source, fit, and edit at matched levels. Saving the patch keeps the sound. Reopening it starts a new comparison.
+
 If your site sets a content security policy, allow `'wasm-unsafe-eval'` for scripts. A worker loaded across origins also needs `blob:` in `worker-src` and the SDK origin in `script-src`.
 
 ## Put a voice in the scene
@@ -111,6 +113,8 @@ const song = await voices.prepare(planSong('@76 F4:1.5 si G4:.5 - F4 lent D4:3 n
 await take.ended
 song.play({destination: pannerNode})
 ```
+
+Import `timeSyllables` from the voice module to place consonants before the beat. Keep the note times and change the second sung syllable with `timeSyllables(line, [{index: 1, earlyMs: 35, delayMs: 20}])`. Pass the result as `voices.prepare({line: edited, guesses: []})`, where `edited` is the returned line. Indices start at zero and skip rests and holds. Both offsets take whole milliseconds from 0 to 90. Short notes leave less room for the change.
 
 For songs, `voices.prepare` and `renderLine` use Voxel’s studio singer by default for up to 30 seconds, including lead time and rests. Longer songs use the standard singer. Both run on the CPU.
 
@@ -156,7 +160,7 @@ npm run test:browser # needs Chromium and WebKit from Playwright 1.65.1
 
 The browser tests compare voice and Texel playback against offline output at 24, 44.1, and 48 kHz.
 
-Scores and synthesis come from [Vapor Music](https://github.com/vaportown/vapor-music) 2.17.0. The English runtime in `vendor/voxel` combines [Voxel](https://github.com/vaportown/voxel) with extra pronunciations from CMUdict. `REVISION` identifies the upstream source.
+Scores and synthesis come from [Vapor Music](https://github.com/vaportown/vapor-music) 2.17.0. The English runtime in `vendor/voxel` combines [Voxel](https://github.com/vaportown/voxel) with extra pronunciations from CMUdict. `REVISION` identifies the upstream source. This package adds syllable timing to `vendor/voxel/plan.mjs`. The import script preserves that file when the upstream planner matches its base. Review changes to the planner and run `node --test test/syllable-timing.test.mjs` before updating the base.
 
 The Texel runtime in `vendor/texel` comes from the commit in `vendor/texel/REVISION`. Run `node tools/vendor-texel.mjs ../texel --check` with a local [Texel checkout](https://github.com/vaportown/texel) to verify the imported files. To update them, pass the full upstream commit in place of `--check`.
 

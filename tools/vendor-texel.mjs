@@ -19,7 +19,7 @@ const files = ['LICENSE', 'index.mjs', 'index.d.mts', 'web/editor.js', 'web/prev
   ...['air', 'analysis', 'audition', 'choir', 'compare', 'design', 'detail', 'duet', 'dynamics',
     'editor', 'engine', 'expression', 'fft', 'filterbank', 'fit', 'harmonics', 'layers',
     'live', 'patch', 'plot', 'presets', 'project', 'residual', 'root', 'spectrum',
-    'strikes', 'texture', 'tracks', 'train', 'unison', 'vocoder', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
+    'strike', 'strikes', 'texture', 'tracks', 'train', 'unison', 'vocoder', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
   ...['drums', 'effects', 'ensembles', 'foley', 'index', 'keys', 'leads', 'machines',
     'pads', 'recipe', 'scenes'].map(s => 'src/bank/' + s + '.mjs'),
   'src/texel-worker.js', 'src/texel-worklet.js'];

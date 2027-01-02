@@ -73,6 +73,9 @@ export function createVoices(context: BaseAudioContext): Promise<Voices>;
 export function planEnglish(text: string, options?: SpeechOptions): Promise<Planned>;
 export function planSpeech(text: string, options?: SpeechOptions): Planned;
 export function planSong(score: string, options?: object): Planned;
+/** Zero-based sung syllable index, skipping rests and holds. Both offsets are whole milliseconds from 0 to 90. */
+export interface SyllableTiming {index: number; earlyMs?: number; delayMs?: number}
+export function timeSyllables(line: Line, edits: readonly SyllableTiming[]): Line;
 export function mouthTimeline(line: Line): {seconds: number; phones: Phone[]};
 export const presets: Readonly<Record<'lyric' | 'hush' | 'bright' | 'low', Readonly<Voice>>>;
 export const models: readonly Model[];
