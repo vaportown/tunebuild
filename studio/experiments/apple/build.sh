@@ -95,8 +95,8 @@ cp "$plist" "$bundle/Info.plist"
 cp "$2" "$resources/Studio.html"
 if [[ "$1" == universal || "$1" == device ]]; then
   plutil -replace CFBundleIdentifier -string "${TUNE_APP_ID:-build.tune.studio}" "$bundle/Info.plist"
-  plutil -replace CFBundleVersion -string "${TUNE_BUILD:-1}" "$bundle/Info.plist"
-  plutil -replace CFBundleShortVersionString -string "${TUNE_VERSION:-1.0}" "$bundle/Info.plist"
+  plutil -replace CFBundleVersion -string "${TUNE_BUILD:-2}" "$bundle/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "${TUNE_VERSION:-1.1}" "$bundle/Info.plist"
 fi
 if [[ "$1" == device ]]; then
   plutil -replace CFBundleSupportedPlatforms.0 -string iPhoneOS "$bundle/Info.plist"

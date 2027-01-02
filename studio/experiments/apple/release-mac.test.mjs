@@ -31,7 +31,7 @@ function fixture(t) {
   const output = join(out, zipName);
   const state = join(out, 'MacRelease.json');
   const dir = () => join(out, JSON.parse(read(state)).workspace);
-  const meta = {CFBundleIdentifier: 'build.tune.studio', CFBundleShortVersionString: '1.0', CFBundleVersion: '1'};
+  const meta = {CFBundleIdentifier: 'build.tune.studio', CFBundleShortVersionString: '1.1', CFBundleVersion: '2'};
   const bundle = {...meta, CFBundleExecutable: 'TuneBuild', CFBundleName: 'TuneBuild', CFBundlePackageType: 'APPL',
     NSPrincipalClass: 'NSApplication'};
   for (const part of ['MacOS', 'Resources', '_CodeSignature'])

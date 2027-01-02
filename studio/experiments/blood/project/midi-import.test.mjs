@@ -176,8 +176,8 @@ test('every truncation, malformed status, long delta, bad meter, and interrupted
   for (let i=0;i<file.length;i++) assert.throws(()=>importMidi(file.subarray(0,i)),TypeError);
   for (const payload of [
     [0,60,1],[0,144,128,0],[0,0xf4,0],[0,240,120],[0,255,81,1,1],
-    [0,255,88,4,3,2,24,8],[0,255,47,0],[0xff,0xff,0xff,0xff,1],
-    [0,255,81,3,7,161,32,1,255,81,3,6,161,32],
+    [0,255,88,4,0,2,24,8],[0,255,88,4,3,9,24,8],[0,255,47,0],[0xff,0xff,0xff,0xff,1],
+    [0,255,81,3,7,161,32,1,255,81,3,0,0,0],
   ]) assert.throws(()=>importMidi(format0(payload)),TypeError);
   const trailing=Uint8Array.from([...file,0]);
   assert.throws(()=>importMidi(trailing),TypeError);

@@ -1,6 +1,8 @@
 // MIDI time stays in integer ticks until a note reaches the audio renderer.
 // The worker keeps the event lists and a bounded PCM cache between bars.
+import {feltNote} from './felt.mjs';
 import {patches,renderNote} from 'vapor-music/audio';
+import {clock} from '../project/clock.mjs';
 import {BEND} from '../project/roll.mjs';
 import {effectivePatch} from '../project/texel.mjs';
 import {frameAt,rate,rollSpan} from './timing.mjs';
@@ -13,11 +15,11 @@ const bend=value=>(value-8192)/4096;
 
 // Integrate the pitch ratio once per control change. A seek can then
 // recover a note's phase without replaying every sample since its attack.
-function bends(project,controls) {
+function bends(frame,controls) {
   const points=[{at:0,phase:0,ratio:1,shift:0}];
   for (const {tick,controller,value} of controls) {
     if (controller!==BEND && controller!==121) continue;
-    const prior=points.at(-1),at=frameAt(project,tick);
+    const prior=points.at(-1),at=frame(tick);
     const phase=prior.phase+(at-prior.at)*prior.ratio;
     const shift=controller===BEND?bend(value):0;
     if (prior.at===at) points.pop();
@@ -26,9 +28,9 @@ function bends(project,controls) {
   return points;
 }
 
-function performance(project,track,soloEvent) {
+function performance(frame,ticks,track,soloEvent) {
   const controls=track.controls??[];
-  const curve=bends(project,track.instrument==='kit'||track.instrument==='texel'?[]:controls);
+  const curve=bends(frame,track.instrument==='kit'||track.instrument==='texel'?[]:controls);
   // A pedal held at key-up defers the release until the next pedal lift.
   const sustain=[];
   let pedal;
@@ -39,7 +41,7 @@ function performance(project,track,soloEvent) {
       pedal=undefined;
     }
   }
-  if (pedal!==undefined) sustain.push([pedal,project.bars*4*project.ppq]);
+  if (pedal!==undefined) sustain.push([pedal,ticks]);
   function release(tick) {
     let lo=0,hi=sustain.length;
     while (lo<hi) {
@@ -53,16 +55,16 @@ function performance(project,track,soloEvent) {
   const notes=[];
   for (const [id,event] of track.events.entries()) {
     if (soloEvent>=0 && id!==soloEvent) continue;
-    const at=frameAt(project,event.start);
+    const at=frame(event.start);
     while (curve[change+1]?.at<=at) change++;
     const point=curve[change];
     const phase=point.phase+(at-point.at)*point.ratio;
     const keyUp=event.start+event.duration;
-    const end=frameAt(project,track.instrument==='kit'?keyUp:release(keyUp));
+    const end=frame(track.instrument==='kit'?keyUp:release(keyUp));
     const key=Math.min(127,Math.max(0,event.pitch+track.transpose));
     notes.push({id,key,at,end:Math.max(at+1,end),velocity:event.velocity,shift:point.shift,phase,change});
   }
-  return {notes,curve,changes:controls.map(c=>({...c,at:frameAt(project,c.tick)}))};
+  return {notes,curve,changes:controls.map(c=>({...c,at:frame(c.tick)}))};
 }
 
 function sound(cache,instrument,note) {
@@ -72,11 +74,18 @@ function sound(cache,instrument,note) {
   const id=['roll',instrument,key,velocity,gate,shift].join('|');
   let pcm=cache.get(id);
   if (!pcm) {
-    const hz=440*2**((key+shift-69)/12);
-    const patch=drum?patches.k909:instrument==='bass'?patches.sub:patches.epiano;
-    const data=renderNote(patch,{pitch:key,hz,vel:velocity/127,dur:gate/rate,lane,seed:1009+31*key},rate);
-    const [L,R]=Array.isArray(data)?data:[data];
-    pcm={L,R,cycle:rate/hz,period:Math.round(Math.max(1,Math.round(.25*hz))*rate/hz)};
+    let hz=440*2**((key+shift-69)/12);
+    if (instrument==='felt') {
+      pcm=feltNote(key,velocity,gate);
+      hz=440*2**((pcm.key-69)/12);
+    } else {
+      const patch=drum?patches.k909:instrument==='bass'?patches.sub:patches.epiano;
+      const data=renderNote(patch,{pitch:key,hz,vel:velocity/127,dur:gate/rate,lane,seed:1009+31*key},rate);
+      const [L,R]=Array.isArray(data)?data:[data];
+      pcm={L,R};
+    }
+    pcm.cycle=rate/hz;
+    pcm.period=Math.round(Math.max(1,Math.round(.25*hz))*rate/hz);
     cache.set(id,pcm);
   }
   return pcm;
@@ -124,21 +133,24 @@ function webVoice(track,notes,curve,cache) {
     if (!active.length) return false;
     const carry=[];
     for (const note of active) {
-      const {L,R,period,cycle}=sound(cache,track.instrument,note);
+      const {L,R,period,cycle,key:source}=sound(cache,track.instrument,note);
       const gate=note.end-note.at,long=track.instrument!=='kit' && gate>maxGate;
       const length=L.length+(long?gate-maxGate:0);
       const first=Math.max(from,note.at),end=Math.min(to,note.at+length);
-      // The electric piano already models strike strength in its envelope.
+      // Both pianos already model strike strength in their envelopes.
       // The sub and kit patches use velocity mainly to change timbre.
-      const amplitude=track.instrument==='epiano'?1:note.velocity/127;
+      const amplitude=track.instrument==='epiano'||track.instrument==='felt'?1:note.velocity/127;
+      // The upright plays an integer key. Include any initial pitch bend
+      // and octave displacement in the same phase calculation used on seek.
+      const base=source===undefined?curve[note.change].ratio:2**((source-note.key)/12);
       let change=note.change;
       for (let i=first;i<end;i++) {
         const j=i-note.at;
         while (curve[change+1]?.at<=i) change++;
-        if (change!==note.change) {
+        if (change!==note.change || base!==curve[note.change].ratio) {
           const point=curve[change];
           const phase=point.phase+(i-point.at)*point.ratio;
-          const delta=(phase-note.phase)/curve[note.change].ratio-j;
+          const delta=(phase-note.phase)/base-j;
           const offset=delta-Math.floor(delta/cycle)*cycle;
           const l=shifted(L,j,offset,cycle,length,long,gate,period);
           const r=R?shifted(R,j,offset,cycle,length,long,gate,period):l;
@@ -215,8 +227,8 @@ function texelVoice(track,notes,changes,texel,from) {
   };
 }
 
-function voice(project,track,options,cache,from) {
-  const {notes,curve,changes}=performance(project,track,options.soloEvent??-1);
+function voice(frame,ticks,track,options,cache,from) {
+  const {notes,curve,changes}=performance(frame,ticks,track,options.soloEvent??-1);
   const synth=track.instrument==='texel';
   const read=synth?texelVoice(track,notes,changes,options.texel,from):webVoice(track,notes,curve,cache);
   const gain=track.level/100*(synth ? .55 : .24);
@@ -247,11 +259,12 @@ function voice(project,track,options,cache,from) {
 }
 
 export function* renderRoll(project,options,cache) {
-  const span=rollSpan(project,options);
+  const span=rollSpan(project,options),map=clock(project);
+  const frame=tick=>frameAt(project,tick,map);
   const voices=[];
   for (const [index,track] of project.tracks.entries()) {
     if ((options.soloTrack>=0 && index!==options.soloTrack) || track.muted || !track.level || !track.events.length) continue;
-    voices.push(voice(project,track,options,cache,span.from));
+    voices.push(voice(frame,map.ticks,track,options,cache,span.from));
   }
   for (let block=0;block<span.count;block++) {
     const start=span.from+span.edges[block],end=span.from+span.edges[block+1];

@@ -38,6 +38,7 @@ async function buildEditor(texel,name) {
     for (const path of modules) {
       if (path==='studio:texel' || path==='src/audition-render.mjs') continue;
       if (/^experiments\/blood\/(?:(?:project|audio)\/)?[\w-]+\.mjs$/.test(path)) continue;
+      if (path==='vendor/felt/runtime.mjs' && Object.hasOwn(manifest.sha256,path)) continue;
       if (texel && path.startsWith(sdk) && path.endsWith('.mjs') && Object.hasOwn(manifest.sha256,path)) continue;
       if (/^node_modules\/vapor-music\/(?:audio\/|track\/|check\.mjs$)/.test(path)) continue;
       throw Error('Unexpected module in the offline editor: '+path);

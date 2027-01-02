@@ -2,7 +2,7 @@ import {barCount,editBar,MAX_BARS} from './project/arrangement.mjs';
 
 import {color} from './piano-draw.mjs';
 
-export function arranger({get,selection,navigate,replace}) {
+export function arranger({get,selection,navigate,replace,report}) {
   const picker=get('bar'),ribbon=get('ribbon');
   let selected,displayed;
   const move=delta=>navigate(selection().bar+delta);
@@ -12,8 +12,10 @@ export function arranger({get,selection,navigate,replace}) {
   for (const action of ['insert','copy','delete']) {
     get(action+'-bar').onclick=()=>{
       const {project,bar}=selection();
-      const next=editBar(project,bar,action);
-      replace(next,action==='delete'?Math.min(bar,barCount(next)-1):bar+1);
+      try {
+        const next=editBar(project,bar,action);
+        replace(next,action==='delete'?Math.min(bar,barCount(next)-1):bar+1);
+      } catch (error) {report(error);}
     };
   }
 
@@ -35,33 +37,33 @@ export function arranger({get,selection,navigate,replace}) {
     selected=undefined;
   }
 
-  function paint(project) {
+  function paint(project,map) {
     const bars=Array.from(ribbon.children,button=>button.lastChild.getContext('2d'));
     for (const ctx of bars) ctx.clearRect(0,0,64,16);
-    const width=project.ppq*4,height=16/project.tracks.length;
+    const height=16/project.tracks.length;
     project.tracks.forEach((track,lane)=>{
       const fill=track.muted || !track.level?'#737887':color(lane);
       for (const event of track.events) {
-        const ctx=bars[Math.floor(event.start/width)];
+        const {index,start,width}=map.barAt(event.start),ctx=bars[index];
         ctx.fillStyle=fill;
-        ctx.fillRect(Math.floor(event.start%width*64/width),Math.floor(lane*height),
+        ctx.fillRect(Math.floor((event.start-start)*64/width),Math.floor(lane*height),
           Math.max(1,event.duration*64/width-1),Math.max(1,height-1));
       }
     });
   }
 
-  return function refresh() {
+  return function refresh(map) {
     const {project,bar}=selection(),count=barCount(project);
     if (picker.options.length!==count) build(count);
     const pattern=get('editor').classList.contains('pattern');
     ribbon.hidden=!pattern||count===1;
-    if (!ribbon.hidden && displayed!==project) paint(project);
+    if (!ribbon.hidden && displayed!==project) paint(project,map);
     displayed=ribbon.hidden?undefined:project;
     get('previous-bar').disabled=bar===0;
     get('next-bar').disabled=bar===count-1;
     get('delete-bar').disabled=count===1;
     get('insert-bar').disabled=get('copy-bar').disabled=count===MAX_BARS;
-    const seconds=Math.round(count*240/project.bpm);
+    const seconds=Math.round(map.seconds);
     get('duration').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
     if (bar!==selected) {
       picker.value=String(bar);

@@ -1,10 +1,10 @@
-import {MAX_BARS} from './arrangement.mjs';
+import {MAX_TICKS,MAX_CHANGES,barsThrough,midiTiming} from './clock.mjs';
 import {validateProject} from './index.mjs';
 import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,rollTrack,validTrackName} from './roll.mjs';
 import {MAX_LABELS,readText,labelLimit} from './timeline.mjs';
 
 export const MAX_MIDI_BYTES=2*1024*1024;
-const instruments={'Electric piano':'epiano',Bass:'bass',Drums:'kit',Texel:'texel'};
+const instruments={'Electric piano':'epiano','Felt upright':'felt',Bass:'bass',Drums:'kit',Texel:'texel'};
 
 function check(test,message='Choose a complete Standard MIDI File.') {
   if (!test) throw new TypeError(message);
@@ -84,8 +84,8 @@ export function importMidi(bytes,options={}) {
   check(header.done() && (format===0 && count===1 || format===1 && count>=1 && count<=128),
     'Choose a format 0 or 1 MIDI file with up to 128 tracks.');
   check(ppq>0 && ppq<=MAX_PPQ,'Choose a MIDI file timed in ticks per beat.');
-  const tracks=[],sections=[],lyrics=[];
-  let tempo,notes=0,lastTick=0,events=0,skippedText=0;
+  const tracks=[],sections=[],lyrics=[],tempos=[],meters=[];
+  let notes=0,lastTick=0,events=0,skippedText=0;
   function countEvent() {
     check(++events<=MAX_EVENTS,'Choose a MIDI file with up to 65,536 notes and controls.');
   }
@@ -104,7 +104,7 @@ export function importMidi(bytes,options={}) {
     }
     for (;;) {
       time+=track.length();
-      check(time<=MAX_BARS*ppq*4,'Choose a MIDI file up to 256 bars.');
+      check(time<=MAX_TICKS,'Choose a MIDI file up to 33,554,432 ticks.');
       const first=track.byte(),status=first>=128?first:running;
       check(status);
       if (status>=240) {
@@ -120,10 +120,17 @@ export function importMidi(bytes,options={}) {
         if (kind===81) {
           check(value.length===3);
           const micros=value[0]*65536+value[1]*256+value[2];
-          check(micros && (tempo===undefined?time===0:tempo===micros),'Choose a MIDI file with one constant tempo.');
-          tempo=micros;
+          check(tempos.length<MAX_CHANGES,'Use up to 8,192 MIDI tempo events.');
+          check(micros>=150000 && micros<=3000000,'Choose tempos from 20 to 400 bpm.');
+          tempos.push({tick:time,micros});
         } else if (kind===88) {
-          check(value.length===4 && value[0]===4 && value[1]===2,'Choose a MIDI file in 4/4.');
+          check(meters.length<MAX_CHANGES,'Use up to 8,192 MIDI meter events.');
+          check(value.length===4 && value[0]>0 && value[0]<=32 && value[1]<=6,
+            'Use 1 to 32 beats per bar with a denominator up to 64.');
+          const meter={tick:time,numerator:value[0],denominator:2**value[1]};
+          if (value[2]!==24) meter.clocks=value[2];
+          if (value[3]!==8) meter.thirtySeconds=value[3];
+          meters.push(meter);
         } else if (kind===5 || kind===6) {
           const text=readText(value);
           if (text===undefined) {skippedText++;continue;}
@@ -164,7 +171,7 @@ export function importMidi(bytes,options={}) {
     // track identifies a single instrument. Otherwise keep it on the song.
     if (channels.size===1)
       for (let j=lyricStart;j<lyrics.length;j++) lyrics[j].track=tracks.length;
-    const match=/^(\d{1,2}) (Electric piano|Bass|Drums|Texel)$/.exec(name);
+    const match=/^(\d{1,2}) (Electric piano|Felt upright|Bass|Drums|Texel)$/.exec(name);
     const known=match && Number(match[1])===i?instruments[match[2]]:undefined;
     for (const lane of channels.values()) {
       if (name) lane.name=name;
@@ -182,18 +189,16 @@ export function importMidi(bytes,options={}) {
     }
   }
   check(file.done());
-  const bpm=tempo?Math.round(60e6/tempo):120;
-  check(bpm>=60 && bpm<=180,'Choose a MIDI file from 60 to 180 bpm.');
-  const bars=Math.max(1,Math.ceil(lastTick/(4*ppq)));
-  check(bars<=MAX_BARS,'Choose a MIDI file up to 256 bars.');
+  const timing=midiTiming(ppq,tempos,meters);
+  const bars=barsThrough(timing,lastTick);
   try {
-    const input={version:3,title:'MIDI import',bpm,bars,ppq,tracks};
+    const input={version:3,title:'MIDI import',bars,tracks,...timing};
     if (sections.length) input.sections=sections;
     if (lyrics.length) input.lyrics=lyrics;
     const project=validateProject(input,options);
     return {project,notes,omitted:0,shifted:0,...(skippedText?{skippedText}:{})};
   } catch (error) {
-    if (error instanceof RangeError)
+    if (error instanceof RangeError && error.message.includes('2 MiB'))
       throw RangeError('These MIDI events exceed the 2 MiB project limit. Choose a shorter section or fewer tracks.');
     throw error;
   }

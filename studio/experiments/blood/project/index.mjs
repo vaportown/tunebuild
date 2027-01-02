@@ -1,6 +1,7 @@
 import {midiFile} from './midi.mjs';
 import {MAX_BARS,STEPS,withBars} from './arrangement.mjs';
 import {BEND,PROGRAM,MAX_TRACKS,MAX_EVENTS,MAX_PPQ,validTrackName} from './roll.mjs';
+import {MAX_TICKS,MIN_BPM,MAX_BPM,clock,readTiming} from './clock.mjs';
 import {readTimeline} from './timeline.mjs';
 
 // Every saved document and history snapshot has the same UTF-8 limit.
@@ -81,7 +82,7 @@ function lane(input,texel,midi,bars,roll) {
   if (hasHold) keys.push('hold');
   record(input,keys,'track');
   const {instrument,notes,muted}=input;
-  check(instruments.includes(instrument),'instrument');
+  check(instruments.includes(instrument) || (roll && instrument==='felt'),'instrument');
   check(typeof muted==='boolean','mute');
   const track={instrument};
   if (roll) readRoll(input,track,roll);
@@ -118,27 +119,28 @@ export function validateTrack(input,{texel=null}={}) {
   // Preset operations have a single track. Check the exact song boundary
   // when it is applied to a document with known length and PPQ.
   if (input!=null && Object.hasOwn(input,'events'))
-    return lane(input,texel,false,null,{ticks:MAX_BARS*4*MAX_PPQ,remaining:MAX_EVENTS});
+    return lane(input,texel,false,null,{ticks:MAX_TICKS,remaining:MAX_EVENTS});
   return lane(input,texel,false,integer(input?.notes?.length/STEPS,1,MAX_BARS,'note grid'));
 }
 
 function document(input,texel,midi) {
   const version=input?.version;
   if (![1,2,3].includes(version)) throw new TypeError('Unsupported TuneBuild project version.');
-  const extra=version===3?['bars','ppq',...['sections','lyrics'].filter(k=>Object.hasOwn(input,k))]:
+  const extra=version===3?['bars','ppq',...['sections','lyrics','tempos','meters'].filter(k=>Object.hasOwn(input,k))]:
     version===2?['bars']:[];
   record(input,[...documentKeys,...extra],'document');
   const bars=version===1?1:integer(input.bars,version===3?1:2,MAX_BARS,'bar count');
   const title=label(input.title,'title');
-  const bpm=integer(input.bpm,60,180,'tempo');
+  const bpm=integer(input.bpm,version===3?MIN_BPM:60,version===3?MAX_BPM:180,'tempo');
   check(Array.isArray(input.tracks),'track count');
   if (version===3) {
     const ppq=integer(input.ppq,1,MAX_PPQ,'ticks per beat');
     const count=integer(input.tracks.length,1,MAX_TRACKS,'track count');
-    const roll={ticks:bars*4*ppq,remaining:MAX_EVENTS};
+    const maps=readTiming(input);
+    const roll={ticks:clock({bars,bpm,ppq,...maps}).ticks,remaining:MAX_EVENTS};
     const tracks=Array.from({length:count},(_,i)=>lane(input.tracks[i],texel,midi,bars,roll));
     const timeline=readTimeline(input,roll.ticks,count);
-    return {version,title,bpm,bars,ppq,tracks,...timeline};
+    return {version,title,bpm,bars,ppq,tracks,...timeline,...maps};
   }
   check(input.tracks.length===4,'track count');
   const tracks=Array.from({length:4},(_,i)=>lane(input.tracks[i],texel,midi,bars));

@@ -109,7 +109,7 @@ function archiveInput(html, out, options, run) {
   const archive = folder(join(out, 'Mac.xcarchive'));
   const source = join(archive, 'Products/Applications', appName);
   const bundle = {CFBundleIdentifier: options.TUNE_APP_ID || 'build.tune.studio',
-    CFBundleShortVersionString: options.TUNE_VERSION || '1.0', CFBundleVersion: options.TUNE_BUILD || '1'};
+    CFBundleShortVersionString: options.TUNE_VERSION || '1.1', CFBundleVersion: options.TUNE_BUILD || '2'};
   const properties = JSON.parse(run('plutil', '-extract', 'ApplicationProperties', 'json', '-o', '-', join(archive, 'Info.plist')));
   requireValue(properties.ApplicationPath === 'Applications/' + appName
     && Object.keys(bundle).every(key => properties[key] === bundle[key]), 'Wrong Mac archive. Check TUNE_APP_ID, TUNE_VERSION and TUNE_BUILD.');

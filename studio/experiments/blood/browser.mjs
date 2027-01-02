@@ -240,6 +240,88 @@ async function checkTimeline(page,snapshot,initial) {
   assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
 }
 
+async function checkTiming(page,snapshot,initial) {
+  // Two isolated percussion clicks repeat one quarter note apart. Only
+  // the tempo changes. The audio and WAV must double the spacing in bar 2.
+  const track={...initial.tracks[2],channel:9,level:100,
+    events:[0,480,1920,2400].map(start=>({start,pitch:42,duration:1,velocity:100}))};
+  const input={...initial,bars:2,tracks:[track],tempos:[{tick:0,micros:500000},{tick:1920,micros:1000000}]};
+  const midi=Buffer.from(encodeMidi(input));
+  await page.setInputFiles('#midi-file',{name:'Clock.mid',mimeType:'audio/midi',buffer:midi});
+  await page.locator('#tempos button').first().waitFor();
+  const original=await snapshot();
+  assert.deepEqual(original.tempos,input.tempos);
+  assert.equal(await page.textContent('#duration'),'0:06');
+  assert.deepEqual(await download(page,'#midi'),midi);
+  const wav=await download(page,'#wav');
+  assert.equal(wav.length,44+6*44100*4);
+  function peak(seconds) {
+    const start=44+Math.round(seconds*44100)*4;
+    let amplitude=0;
+    for (let i=start;i<start+4096;i+=4) amplitude=Math.max(amplitude,Math.abs(wav.readInt16LE(i)));
+    return amplitude;
+  }
+  for (const at of [0,.5,2,3]) assert.ok(peak(at)>25,'Missing impulse at '+at+' s');
+  assert.ok(peak(2.5)<4,'Tempo did not change for the second impulse pair');
+  await page.click('#edit-timing');
+  await page.selectOption('#timing-kind','meters');
+  await page.fill('#timing-numerator','3');
+  await page.click('#timing-apply');
+  await page.click('#tracks-mode');
+  await page.locator('#piano').press('ArrowRight');
+  assert.equal(await page.inputValue('#bar'),'1');
+  await page.click('#edit-timing');
+  await page.selectOption('#timing-kind','meters');
+  await page.click('#timing-add');
+  assert.equal(await page.inputValue('#timing-tick'),'1440');
+  await page.fill('#timing-numerator','7');
+  await page.selectOption('#timing-denominator','8');
+  assert.ok(await page.evaluate(()=>{
+    const dialog=document.querySelector('#timing-editor');
+    return dialog.scrollWidth<=dialog.clientWidth && document.documentElement.scrollWidth<=innerWidth;
+  }));
+  await page.click('#timing-apply');
+  await page.click('#fit');
+  assert.deepEqual(await page.locator('#meters button').allTextContents(),['3/4','7/8']);
+  await page.locator('#tempos button').last().click();
+  await page.fill('#timing-tick','0');
+  await page.click('#timing-apply');
+  assert.ok(await page.isVisible('#timing-error'));
+  await page.fill('#timing-tick','1440');
+  await page.click('#timing-apply');
+  assert.equal(await page.textContent('#duration'),'0:05');
+  const edited=await snapshot();
+  assert.deepEqual(edited.tracks,original.tracks);
+  assert.deepEqual(edited.meters,[{tick:0,numerator:3,denominator:4},{tick:1440,numerator:7,denominator:8}]);
+  assert.equal(edited.tempos[1].tick,1440);
+  assert.deepEqual(importMidi(await download(page,'#midi')).project,edited);
+  assert.deepEqual(JSON.parse(await download(page,'#save')),edited);
+  await page.click('#confirm-copy');
+  await page.click('#loop-bar');
+  const count=await page.evaluate(()=>renders.length);
+  await page.click('#play');
+  await page.waitForFunction(n=>renders.length>n||document.getElementById('error').textContent,count);
+  assert.equal(await page.textContent('#error'),'');
+  assert.deepEqual(await page.evaluate(n=>[renders[n].loop,renders[n].channels[0].length],count),[true,154350]);
+  await page.click('#play');
+  await page.click('#loop-bar');
+  await page.click('#roll-mode');
+  await page.click('#edit-timing');
+  await page.click('#timing-delete');
+  assert.equal((await snapshot()).tempos.length,1);
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),edited);
+  // The Apple document host opens the same bytes via its in-memory bridge.
+  const handoff=Buffer.from(encodeMidi(edited)).toString('base64');
+  assert.ok(await page.evaluate(value=>tuneStudio.importMidi(value),handoff));
+  assert.deepEqual(await snapshot(),edited);
+  assert.ok(await page.evaluate(()=>tuneStudio.command('nextBar') && tuneStudio.noteOn(42,74,9)));
+  assert.ok((await snapshot()).tracks[0].events.some(e=>e.start===1440 && e.velocity===74));
+  assert.ok(await page.evaluate(()=>tuneStudio.command('undo')));
+  assert.deepEqual(await snapshot(),edited);
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
+}
+
 async function checkRoll(page,snapshot,initial) {
   const canvas=page.locator('#piano');
   assert.ok(await canvas.isVisible());
@@ -362,6 +444,7 @@ async function studio(page,url,width) {
   assert.equal(initial.tracks[0].events[0].pitch,60);
   assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
   await checkTimeline(page,snapshot,initial);
+  await checkTiming(page,snapshot,initial);
   await checkRoll(page,snapshot,initial);
   await checkLayout(page);
 
@@ -388,6 +471,25 @@ async function studio(page,url,width) {
       ch.length===frames && ch.every(Number.isFinite) && ch.some(x=>Math.abs(x)>.001)),{n,frames}));
     return n;
   }
+
+  // Steps draws Felt with its Keys controls. Switching views must retain
+  // the instrument choice and play the upright through the audio worker.
+  const keys=await play('#play');
+  await page.click('#play');
+  await page.click('#roll-mode');
+  await page.selectOption('#instrument-choice','felt');
+  for (const mode of ['#pattern-mode','#roll-mode']) {
+    await page.click(mode);
+    assert.equal(await page.inputValue('#instrument-choice'),'felt');
+    assert.equal((await snapshot()).tracks[0].instrument,'felt');
+  }
+  const felt=await play('#play');
+  assert.ok(await page.evaluate(([a,b])=>renders[b].channels[0].some((x,i)=>
+    Math.abs(x-renders[a].channels[0][i])>.001),[keys,felt]));
+  await page.click('#play');
+  await page.click('#undo');
+  assert.deepEqual(await snapshot(),initial);
+  await page.click('#pattern-mode');
 
   // Clear just the first note of a chord. The panel must expose the next
   // attack before another control writes its current grid back to the host.
@@ -591,7 +693,7 @@ for (const engine of [chromium,webkit]) {
           builds.add(build);
           if (process.env.SHOTS) await page.screenshot({
             path:join(process.env.SHOTS,[engine.name(),build,width].join('-')+'.png'),fullPage:true});
-          console.log(engine.name(),width,build,'offline piano roll, automation, pattern, arrangement, loop scheduling, undo, MIDI picker and drop, WAV, and file round trip passed');
+          console.log(engine.name(),width,build,'offline piano roll, automation, pattern, tempo, meter, Felt upright, arrangement, loop scheduling, undo, MIDI picker and drop, WAV, and file round trip passed');
         } catch (err) {
           console.error(engine.name(),width,file.pathname,await page.textContent('#sound'),await page.textContent('#error'));
           throw err;

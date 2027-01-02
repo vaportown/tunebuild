@@ -1,0 +1,7 @@
+Package {
+    name: "studio.felt"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "sounds" }]
+    ffi: Ffi { symbols: ["studio_felt"] }
+}
