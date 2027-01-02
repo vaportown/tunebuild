@@ -79,17 +79,19 @@ export async function checkTexel(page, sdk, kind) {
     const results = [];
     const keys = api.fitInstrument([{key: 60, channels, sampleRate: rate}], {method: 'sample'});
     const bank = api.readPerformancePreset(api.performancePreset(keys));
+    const controls = {color: Math.fround(.1217), motion: Math.fround(.93)};
     const note = {key: 60, velocity: .76, id: 4};
     for (const [sampleRate, file] of [[24000, bank], [44100, api.movementExample(0)],
       [48000, api.movementExample(4)], [48000, api.movementExample(8)]]) {
       const mapped = file.format === 'TXI1';
       const plan = mapped ? api.prepareInstrument(file) : api.prepareMovement(file, sampleRate);
-      const native = mapped ? api.createInstrumentEngine(plan, sampleRate) : api.createMovementEngine(plan);
+      const native = mapped ? api.createInstrumentEngine(plan, sampleRate, controls) :
+        api.createMovementEngine(plan, sampleRate, controls);
       const ref = [new Float32Array(8093), new Float32Array(8093)];
       native.on(note.key, note.velocity, note.id);
       native.process(...ref);
       const context = new OfflineAudioContext(2, ref[0].length, sampleRate);
-      const player = await api.createTexel(context, {plan, note});
+      const player = await api.createTexel(context, {plan, note, controls});
       try {
         const audio = await context.startRendering();
         let peak = 0, difference = 0;
@@ -106,14 +108,23 @@ export async function checkTexel(page, sdk, kind) {
       }
     }
     // A CDN-hosted builder resolves its worker beside the public module.
-    let applied;
-    const maker = api.connectMaker({onApply: file => { applied = file; return true; }});
+    let applied, values;
+    const maker = api.connectMaker({onApply: (file, report, mixer) => {
+      applied = file;
+      values = mixer;
+      return true;
+    }});
     try {
-      await maker.open({program: bank});
+      await maker.open({program: api.performancePreset(bank, controls)});
       const root = document.querySelector('texel-maker').shadowRoot;
       if (root.querySelector('#apply').disabled) throw Error(root.querySelector('#notice').textContent);
       root.querySelector('#apply').click();
       if (applied?.format !== 'TXI1' || root.querySelector('dialog').open) throw Error('Missing instrument.');
+      if (values?.color !== controls.color || values.motion !== controls.motion)
+        throw Error('Lost the saved Color or Motion.');
+      await maker.open({program: api.movementExample(1), controls: {color: 0, motion: 1}});
+      root.querySelector('#apply').click();
+      if (values?.color !== 0 || values.motion !== 1) throw Error('Lost the track controls.');
     } finally {
       maker.dispose();
     }

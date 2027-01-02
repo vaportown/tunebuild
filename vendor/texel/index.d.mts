@@ -198,6 +198,7 @@ export interface Player extends Instrument {
 export interface PlayerOptions {
   patch?: Patch
   plan?: InstrumentPlan | MovementPlan
+  controls?: PerformanceControls
   note?: {key: number, velocity?: number, id?: number}
   destination?: AudioNode
   workletURL?: string | URL
@@ -287,7 +288,7 @@ export function fitInstrument(sources: readonly InstrumentSource[], options?: In
 export function validateInstrument(input: unknown): InstrumentFile
 export function readInstrument(bytes: Uint8Array): InstrumentFile
 export function prepareInstrument(input: InstrumentFile, options?: {onProgress?: (key: number, variant: number) => void}): InstrumentPlan
-export function instrumentNote(plan: InstrumentPlan, note: InstrumentNote): Stereo
+export function instrumentNote(plan: InstrumentPlan, note: InstrumentNote, controls?: PerformanceControls): Stereo
 export function renderInstrument(file: InstrumentFile | InstrumentPlan, options?: RenderOptions & PerformanceControls & {repeat?: number}): Stereo
 export function instrumentPreset(plan: InstrumentPlan, note: InstrumentNote): Uint8Array
 export function instrumentRack(plan: InstrumentPlan, options?: {repeat?: number, onProgress?: (count: number, total: number) => void}): InstrumentRack
@@ -340,15 +341,15 @@ export interface MakerOptions extends Pick<PlayerOptions,'destination'|'workletU
   context?: AudioContext
   workerURL?: string | URL
   applyLabel?: string
-  onApply?: (file: PlayableFile, report: (message: string, error?: boolean) => void) => boolean | void
+  onApply?: (file: PlayableFile, report: (message: string, error?: boolean) => void, controls: Required<PerformanceControls>) => boolean | void
   onEdit?: (patch: Patch) => void
-  onMix?: (file: PlayableFile, signal: AbortSignal) => Promise<{current: Stereo, edited: Stereo, sampleRate: number}>
+  onMix?: (file: PlayableFile, signal: AbortSignal, controls: Required<PerformanceControls>) => Promise<{current: Stereo, edited: Stereo, sampleRate: number}>
   onRack?: (rack: InstrumentRack) => Promise<ArrayBuffer | Uint8Array>
   onSet?: (program: PlayableFile, state: Uint8Array, note: {key: number, velocity: number, repeat: number}) => Promise<ArrayBuffer | Uint8Array>
   onDownload?: (name: string, bytes: Uint8Array) => void | Promise<void>
 }
 export interface MakerConnection {
-  open(options?: {patch?: Patch, program?: PlayableFile | Uint8Array}): void | Promise<boolean | void>
+  open(options?: {patch?: Patch, program?: PlayableFile | Uint8Array, controls?: PerformanceControls}): void | Promise<boolean | void>
   close(): void
   dispose(): void
 }
