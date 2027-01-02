@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { routes } from './instrument-engine.mjs'
+import { pathPosition } from './movement-engine.mjs'
 
 const unit = (x) => Math.min(1, Math.max(0, x))
 export function face($, player, replace) {
@@ -91,7 +92,7 @@ export function face($, player, replace) {
     $('undo').disabled = !last
     paint()
   }
-  function play() {
+  function play(motion) {
     cancelAnimationFrame(frame)
     if (!plan?.points) {
       paint()
@@ -99,18 +100,15 @@ export function face($, player, replace) {
     }
     const points = plan.points,
       t = performance.now()
-    let i = 1
+    const xy = [0, 0]
     function tick() {
       if (!player.playing() || drawing) {
         if (!drawing) paint()
         return
       }
       const elapsed = (performance.now() - t) / 1000
-      while (i < points.length - 1 && points[i][0] < elapsed) i++
-      const a = points[i - 1],
-        b = points[i],
-        m = unit((elapsed - a[0]) / (b[0] - a[0]))
-      paint(points, [0, a[1] + m * (b[1] - a[1]), a[2] + m * (b[2] - a[2])])
+      pathPosition(points, elapsed, motion, xy)
+      paint(points, [0, xy[0], xy[1]])
       if (elapsed <= points.at(-1)[0]) frame = requestAnimationFrame(tick)
     }
     tick()

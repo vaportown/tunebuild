@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MIT
 
+// Keep host parameters separate from the editable instrument and its
+// four movement knobs. Never spread a caller's object into render options.
+export function performanceControls({color = 0.5, motion = 0.5} = {}) {
+  if (![color, motion].every(v => Number.isFinite(v) && v >= 0 && v <= 1))
+    throw new TypeError('Use Color and Motion between 0 and 1.')
+  return {color, motion}
+}
+
 // Mirror dsp::protect after summing the voices and any stolen-note tails.
 export function protect(channel) {
   for (let i = 0; i < channel.length; i++) {

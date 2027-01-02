@@ -11,6 +11,7 @@ import { unbase64 } from './detail.mjs'
 import { validateInstrument } from './instrument-file.mjs'
 import { validateMovement } from './movement.mjs'
 import { matchLevels } from './audition.mjs'
+import { performanceControls } from './expression.mjs'
 
 const voices = {
   body: {
@@ -91,13 +92,16 @@ export function connectMaker(options = {}) {
     dialog = shadow.querySelector('dialog')
   document.body.append(host)
   let task,
-    editorPatch,
+    destination = { controls: performanceControls() },
     destroyed = false,
     returnTo
   let drafts = new Map(),
     draft = blank('motion')
+  // A VST3 carries its own starting values. JSON and new sounds inherit
+  // the destination track's controls. Never put these in the editable file.
+  const mixer = () => ({ ...(draft.controls ?? destination.controls) })
   const player = keyboard($, options, notify, (start) => {
-    if (start) display.play()
+    if (start) display.play(mixer().motion)
     else {
       if (draft.plan && !draft.plan.points) display.paint()
       trials.clear()
@@ -137,7 +141,7 @@ export function connectMaker(options = {}) {
     $('search').disabled = busy || !draft.rows.some((r) => r.source)
     $('add').disabled = busy || (draft.rows.length >= 6 && !draft.example && !draft.loaded)
     $('clear').disabled = busy || !draft.rows.length
-    $('current').hidden = !editorPatch
+    $('current').hidden = !destination.patch
     $('current').disabled = busy
     $('midi').disabled = !ready
     $('edit').hidden = !options.onEdit || (draft.program?.format === 'TXI1' && draft.program.method !== 'fit')
@@ -229,15 +233,30 @@ export function connectMaker(options = {}) {
         ' zones · ' +
         (clips ? bytes(clips) + ' recorded' : 'no recorded audio')
     $('limits').textContent = motion
-      ? 'JSON keeps the path and controls. WAV captures a performance. Freeze gesture fits it as a hit.'
+      ? 'JSON keeps the path and movement knobs. WAV captures a performance. Freeze gesture fits it as a hit.'
       : (clips
           ? 'JSON includes ' + (p.method === 'sample' ? 'the sampled notes.' : 'the chosen attacks.')
           : 'JSON keeps the mapping and fits.') +
         ' WAV plays the selected key and velocity for 1.25 seconds.' +
         (p.method === 'fit' ? ' One layer exports the closest fit.' : '') +
-        (options.onRack && p.method === 'fit' ? ' The Live rack uses one take and discrete velocity zones.' : '')
+        (options.onRack && p.method === 'fit'
+          ? ' The Live rack uses one take and discrete velocity zones.'
+          : '')
     $('limits').textContent +=
       ' Full VST3 keeps the instrument and includes rendered layers or synthesis sources. It needs Texel 0.4 or later.'
+    const { color, motion: speed } = mixer()
+    $('mixer').hidden = color === 0.5 && speed === 0.5
+    const percent = (value) => Math.round(10000 * value) / 100 + '%'
+    $('mixer').textContent =
+      'Color ' +
+      percent(color) +
+      ' · Motion ' +
+      percent(speed) +
+      '. Full VST3 keeps these track settings. JSON saves the instrument alone.'
+    if (!$('mixer').hidden && !motion && fitted)
+      $('limits').textContent += options.onRack
+        ? ' One layer and the Live rack use the fits before Color and Motion.'
+        : ' One layer uses the fit before Color and Motion.'
     const formats = [
       ['json', 'Playable instrument · JSON'],
       ['performance', 'Full instrument · VST3'],
@@ -267,7 +286,7 @@ export function connectMaker(options = {}) {
     $('name').value = p.name
     const motion = p.format === 'TXM1'
     const k = restoreKey ?? (motion ? p.root : plan.keys[Math.floor((plan.keys.length - 1) / 2)])
-    player.attach(plan, k)
+    player.attach(plan, k, mixer())
     trials.clear()
     display.attach(plan)
     $('faceTitle').textContent = motion ? 'Draw a path' : 'Play a note'
@@ -373,7 +392,7 @@ export function connectMaker(options = {}) {
     for (const [i, state] of p.sources.entries()) {
       const initial = decode(state)
       const choices = [['stored', 'Saved · ' + initial.name]]
-      if (editorPatch) choices.push(['editor', 'Editor · ' + editorPatch.name])
+      if (destination.patch) choices.push(['editor', 'Editor · ' + destination.patch.name])
       choices.push(...catalog.map((v, n) => [n, v.name]))
       choose($(i ? 'second' : 'first'), choices, 'stored')
     }
@@ -418,7 +437,11 @@ export function connectMaker(options = {}) {
       if (!fresh && old) {
         const inputs = old.sources.map((s, i) => {
           const value = $(i ? 'second' : 'first').value
-          return value === 'stored' ? decode(s) : value === 'editor' ? editorPatch : presets[Number(value)]
+          return value === 'stored'
+            ? decode(s)
+            : value === 'editor'
+              ? destination.patch
+              : presets[Number(value)]
         })
         opts = {
           mode,
@@ -431,8 +454,15 @@ export function connectMaker(options = {}) {
         }
       }
       const n = example ?? (fresh ? movementCatalog.findIndex((c) => c.mode === mode) : undefined)
-      const result = await exec('movement', { options: opts, example: n, sampleRate: player.audio().sampleRate })
-      if (fresh) display.clear()
+      const result = await exec('movement', {
+        options: opts,
+        example: n,
+        sampleRate: player.audio().sampleRate,
+      })
+      if (fresh) {
+        draft.controls = undefined
+        display.clear()
+      }
       attach(result)
     })
   }
@@ -636,6 +666,7 @@ export function connectMaker(options = {}) {
   }
   function replaceRows(sources, info, example = false) {
     const reset = draft.loaded || draft.example || example
+    if (reset) draft.controls = undefined
     const before = reset ? [] : draft.rows
     draft.loaded = false
     draft.example = example
@@ -705,6 +736,7 @@ export function connectMaker(options = {}) {
   function restore(result) {
     const p = result.program
     const fresh = blank(p.kind ?? 'motion')
+    fresh.controls = result.controls
     fresh.program = p
     fresh.name = p.name
     if (p.format === 'TXI1') {
@@ -726,13 +758,16 @@ export function connectMaker(options = {}) {
     use(fresh.tab, fresh)
     attach(result)
   }
-  function openProgram(data) {
+  function openProgram(data, next, controls) {
     return job('Opening instrument…', async (exec) => {
       const sampleRate = player.audio().sampleRate
       const result = await exec(
         data instanceof Uint8Array ? 'open' : 'prepare',
-        data instanceof Uint8Array ? { bytes: data, sampleRate } : { program: data, sampleRate }
+        data instanceof Uint8Array ? { bytes: data, sampleRate } : { program: data, sampleRate, controls }
       )
+      // A failed or interrupted replacement must leave the previous
+      // patch and mixer in step with the keyboard and the visible draft.
+      destination = next
       restore(result)
       return true
     })
@@ -788,12 +823,13 @@ export function connectMaker(options = {}) {
     draft.rows = []
     draft.loaded = draft.example = false
     draft.program = null
+    draft.controls = undefined
     draft.reference = null
     invalidate('Add up to six WAVs or choose Example.')
     reference()
     refreshRows()
   }
-  $('current').onclick = () => files(editorPatch)
+  $('current').onclick = () => files(destination.patch)
   $('example').onclick = example
   $('mode').onchange = () => motion(true)
   $('library').onchange = () => {
@@ -852,6 +888,7 @@ export function connectMaker(options = {}) {
       const result = await exec('compare', {
         plan: draft.plan,
         program: named(),
+        controls: mixer(),
         sources: sources(),
         note: note(),
         reference: draft.reference,
@@ -874,7 +911,7 @@ export function connectMaker(options = {}) {
       ext = 'texel.json'
     } else {
       const selected = note()
-      const result = await exec(format, { program, plan: draft.plan, note: selected })
+      const result = await exec(format, { program, plan: draft.plan, note: selected, controls: mixer() })
       data = result
       if (format === 'set') {
         data = new Uint8Array(await options.onSet(program, result, selected))
@@ -900,12 +937,12 @@ export function connectMaker(options = {}) {
     })
   $('apply').onclick = () =>
     attempt(() => {
-      const result = options.onApply(named(), notify)
+      const result = options.onApply(named(), notify, mixer())
       if (result === true) close()
     })
   $('mix').onclick = () =>
     job('Rendering both versions of the track…', async (_, signal) => {
-      const { current, edited, sampleRate } = await options.onMix(named(), signal)
+      const { current, edited, sampleRate } = await options.onMix(named(), signal, mixer())
       signal.throwIfAborted()
       const [a, b] = matchLevels(current, edited)
       trials.show({
@@ -940,22 +977,23 @@ export function connectMaker(options = {}) {
   }
   window.addEventListener('blur', blur)
   window.addEventListener('pagehide', close)
-  function open({ patch, program } = {}) {
+  function open({ patch, program, controls } = {}) {
     if (destroyed) throw new Error('This instrument builder has been closed.')
-    editorPatch = patch ? validatePatch(patch) : undefined
+    const next = { controls: performanceControls(controls), patch: patch ? validatePatch(patch) : undefined }
     if (!dialog.open) {
       returnTo = document.activeElement
       dialog.showModal()
       dialog.scrollTop = 0
     }
-    if (program) return openProgram(program)
+    if (program) return openProgram(program, next)
+    if (draft.plan?.points && draft.plan.sampleRate !== player.audio().sampleRate)
+      return openProgram(draft.program, next, draft.controls)
+    cancel()
+    destination = next
     tabs()
     if (draft.tab !== 'motion') refreshRows()
-    if (draft.plan) {
-      if (draft.plan.points && draft.plan.sampleRate !== player.audio().sampleRate)
-        return openProgram(draft.program)
-      attach(draft)
-    } else if (!draft.rows.length) return example()
+    if (draft.plan) attach(draft)
+    else if (!draft.rows.length) return example()
     else invalidate()
   }
   return {

@@ -106,6 +106,8 @@ document.querySelector('#build').onclick = () => maker.open({program: movementEx
 
 Call `maker.dispose()` when removing the page. Save the editable file as JSON or call `performancePreset(file)` for a full VST3 preset. Texel 0.4.0 or later plays the full instrument. Hybrid and sampled instruments include recorded audio. A full preset can also include rendered layers.
 
+Pass the bytes of a full preset to `maker.open({program: bytes})` to restore Color and Motion. The builder passes those two values to `onApply(file, report, controls)` and `onMix(file, signal, controls)`. Use `performancePreset(file, controls)` to keep the settings or `createTexel(context, {plan, controls})` to play them. An instrument JSON file stores the model alone.
+
 For a short impact, fit with `quality: 'detailed'`, select Hit, and check `canEditStrike(patch)`. Use `editStrike(patch, {hardness: 0})` for a soft mallet or `hardness: 1` for a hard stick. At `0.5` the original attack stays intact. Pass the fit and the edited patch to `strikePreview` to compare the source, fit, and edit at matched levels. Saving the patch keeps the sound. Reopening it starts a new comparison.
 
 If your site sets a content security policy, allow `'wasm-unsafe-eval'` for scripts. A worker loaded across origins also needs `blob:` in `worker-src` and the SDK origin in `script-src`.

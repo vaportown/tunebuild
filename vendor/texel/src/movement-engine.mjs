@@ -64,9 +64,9 @@ function validate(plan, rate) {
 
 // Follow the path forwards and back. A sustained key needs no jump from the
 // last point to the first. Clock each voice from its own sample-zero event.
-function position(points, elapsed, out) {
+export function pathPosition(points, elapsed, motion, out) {
   const length = points.at(-1)[0],
-    phase = elapsed % (2 * length)
+    phase = (elapsed * 2 ** (2 * motion - 1)) % (2 * length)
   const t = Math.min(phase, length * 2 - phase)
   let i = 0,
     j = points.length - 1
@@ -115,7 +115,7 @@ class Voice {
     if (c.manual) {
       target[0] = c.x
       target[1] = c.y
-    } else position(this.plan.points, (this.sample / this.rate) * 2 ** (2 * c.motion - 1), target)
+    } else pathPosition(this.plan.points, this.sample / this.rate, c.motion, target)
     target[1] = clamp(target[1] * (0.5 + 0.5 * this.velocity) + 0.45 * Math.max(c.pressure, this.pressure))
     target[2] = clamp(c.knobs[0] + c.color - 0.5)
     target[3] = c.knobs[1]
