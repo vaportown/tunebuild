@@ -1,6 +1,6 @@
 {
   "name": "tunebuild",
-  "version": "0.1.0-b24f8f6c4eb38e6d28cb9629e3f8255850967525",
+  "version": "0.1.0-e31b8704e082c33f0d4a10009db8b823eac7a4d5",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -8,5 +8,5 @@
     "./texel": "./texel.mjs"
   },
   "description": "Studio playback subset of the public Texel SDK module",
-  "gitHead": "b24f8f6c4eb38e6d28cb9629e3f8255850967525"
+  "gitHead": "e31b8704e082c33f0d4a10009db8b823eac7a4d5"
 }

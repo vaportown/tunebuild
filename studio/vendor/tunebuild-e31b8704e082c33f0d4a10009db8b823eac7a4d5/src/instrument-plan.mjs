@@ -13,6 +13,7 @@ import {
   normalize,
   pair,
   peak,
+  rate,
   rms,
   seconds,
   spectralBlend,
@@ -205,10 +206,10 @@ function selection(plan, { key, velocity = 112, repeat = 0 }) {
   return routes(plan)(key, velocity, repeat)
 }
 
-export function instrumentNote(plan, note) {
+export function instrumentNote(plan, note, controls) {
   selection(plan, note)
   const audio = pair()
-  const player = createInstrumentEngine(plan)
+  const player = createInstrumentEngine(plan, rate, controls)
   player.on(note.key, note.velocity / 127, -1, note.repeat ?? 0)
   player.process(...audio)
   return audio

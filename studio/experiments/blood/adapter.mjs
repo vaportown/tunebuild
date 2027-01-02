@@ -319,7 +319,7 @@ function importSource() {
         if (typeof value!=='string' || value.length>Math.ceil(2*1024*1024/3)*4)
           throw Error('Choose a Texel instrument up to 2 MiB.');
         const patch=decodePatch(Uint8Array.from(atob(value),c=>c.charCodeAt(0)),{...options,jsonOnly:true});
-        change(patchProject(patch,options),{transfer:true});
+        change(patchProject(patch,options,event.data.trackControls),{transfer:true});
         showMidi('Texel patch on track 1. Press Audition to hear it or Play to hear the pattern.');
         ok=true;
       }
@@ -402,7 +402,7 @@ function ready(panel) {
   choice.onchange=()=>edit((p,t)=>{
     delete t.channel;delete t.program;
     if (choice.value==='texel') p.tracks[lane]=applyFactory(t,t.preset,options);
-    else {t.instrument=choice.value;delete t.patch;delete t.bank;delete t.hold;}
+    else {t.instrument=choice.value;delete t.patch;delete t.bank;delete t.bankControls;delete t.hold;}
   });
   bank.onchange=()=>edit((p,t)=>{p.tracks[lane]=applyFactory(t,Number(bank.value),options);});
   bindField('title');

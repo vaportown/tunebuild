@@ -160,6 +160,7 @@ main{padding-top:12px}
           <button class="small" id="flat">Hold position</button><span class="value" id="time"></span>
         </div>
         <p id="instructions"></p>
+        <p id="mixer" hidden></p>
         <div id="keys" role="group" aria-label="Play notes"></div>
         <div class="line">
           <label>Key<input type="number" id="pitch" min="0" max="127" value="57"></label>

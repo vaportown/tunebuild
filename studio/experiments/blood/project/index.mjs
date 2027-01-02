@@ -53,6 +53,13 @@ export function validateTexelBank(input,{texel=null}={}) {
   return file;
 }
 
+export function validateBankControls(input) {
+  record(input,['color','motion'],'instrument controls');
+  const {color,motion}=input;
+  check([color,motion].every(n=>Number.isFinite(n) && n>=0 && n<=1),'instrument controls');
+  return {color,motion};
+}
+
 function readRoll(input,track,roll) {
   const {events,controls}=input;
   const hasControls=Object.hasOwn(input,'controls');
@@ -86,10 +93,12 @@ function readRoll(input,track,roll) {
 function lane(input,texel,midi,bars,roll) {
   const hasPatch=input!=null && Object.hasOwn(input,'patch');
   const hasBank=input!=null && Object.hasOwn(input,'bank');
+  const hasBankControls=hasBank && Object.hasOwn(input,'bankControls');
   const hasHold=input!=null && Object.hasOwn(input,'hold');
   const keys=roll?[...rollKeys,...identityKeys.filter(k=>input!=null && Object.hasOwn(input,k))]:[...laneKeys];
   if (hasPatch) keys.push('patch');
   if (hasBank) keys.push('bank');
+  if (hasBankControls) keys.push('bankControls');
   if (hasHold) keys.push('hold');
   record(input,keys,'track');
   const {instrument,notes,muted}=input;
@@ -112,6 +121,10 @@ function lane(input,texel,midi,bars,roll) {
     motion:integer(input.motion,0,100,'motion')});
   check(!hasPatch || instrument==='texel','patch assignment');
   check(!hasBank || (instrument==='texel' && !hasPatch),'instrument assignment');
+  if (hasBankControls) {
+    const controls=validateBankControls(input.bankControls);
+    if (!midi) track.bankControls=controls;
+  }
   if (hasHold) {
     check(instrument==='texel' && typeof input.hold==='boolean','note hold');
     track.hold=input.hold;

@@ -1,4 +1,4 @@
-import {applyPatch,effectivePatch} from './project/texel.mjs';
+import {applyPatch,effectiveBankControls,effectivePatch} from './project/texel.mjs';
 import {validateProject} from './project/index.mjs';
 import {clock} from './project/clock.mjs';
 import {releaseTime} from './project/roll.mjs';
@@ -57,18 +57,12 @@ export function connectInstrument({texel,get,selection,change,stop,report,save})
   button.hidden=false;
   button.title='Hear a new instrument in your loop or from this bar for up to 12 seconds.';
   let maker,source,workerURL,workletURL;
-  function candidate(file) {
+  function candidate(file,controls) {
     const {lane,project}=source;
     if (project!==selection().project || lane!==selection().lane)
       throw Error('The selection changed. Reopen the builder on this track.');
     const next=structuredClone(project);
-    const was=project.tracks[lane];
-    const track=applyPatch(was,file,{texel});
-    if (was.bank) {
-      track.color=was.color;
-      track.motion=was.motion;
-    }
-    next.tracks[lane]=track;
+    next.tracks[lane]=applyPatch(project.tracks[lane],file,{texel},controls);
     return validateProject(next,{texel});
   }
   function start() {
@@ -76,11 +70,11 @@ export function connectInstrument({texel,get,selection,change,stop,report,save})
     workletURL=moduleURL(__TEXEL_WORKLET__);
     const connection=texel.connectMaker({
       workerURL,workletURL,applyLabel:'Use on track',
-      onMix(file,signal) {
-        return compare(source.project,candidate(file),comparisonSpan(source),signal);
+      onMix(file,signal,controls) {
+        return compare(source.project,candidate(file,controls),comparisonSpan(source),signal);
       },
-      onApply(file) {
-        change(candidate(file));
+      onApply(file,report,controls) {
+        change(candidate(file,controls));
         return true;
       },
       onDownload(name,data) {
@@ -102,7 +96,8 @@ export function connectInstrument({texel,get,selection,change,stop,report,save})
       maker??=start();
       const selected=source.project.tracks[source.lane];
       const patch=selected.instrument==='texel' && !selected.bank?effectivePatch(selected,{texel}):undefined;
-      await maker.open({patch,program:selected.bank});
+      const controls=selected.bank?effectiveBankControls(selected):undefined;
+      await maker.open({patch,program:selected.bank,controls});
     } catch (error) {report(error);}
   };
   window.addEventListener('pagehide',event=>{
@@ -135,7 +130,7 @@ export function trackPreset(track,texel) {
     worker.onmessage=({data})=>data?.preset instanceof Uint8Array?finish(null,data.preset):
       finish(Error(data?.error||'Could not build this instrument.'));
     worker.onerror=worker.onmessageerror=()=>finish(Error('Could not start the instrument worker.'));
-    try {worker.postMessage({preset:track.bank,controls:{color:track.color/100,motion:track.motion/100}});}
+    try {worker.postMessage({preset:track.bank,controls:effectiveBankControls(track)});}
     catch (error) {finish(error);}
   });
 }

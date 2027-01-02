@@ -503,6 +503,24 @@ async function checkInstrument(page,snapshot,initial) {
   assert.deepEqual(JSON.parse(await download(page,'#save')),edited);
   await page.click('#undo');
   assert.deepEqual(await snapshot(),initial);
+  // Reopen a track with more precision than the two sliders can display.
+  const exact=structuredClone(edited);
+  const bankControls={color:Math.fround(.1217),motion:Math.fround(.93)};
+  Object.assign(exact.tracks[0],{color:12,motion:93,bankControls});
+  assert.equal(await page.evaluate(p=>tuneStudio.load(p),exact),true);
+  const bytes=await download(page,'#preset');
+  assert.notDeepEqual(bytes,preset);
+  await page.click('#build-instrument');
+  await done();
+  assert.match(await field('mixer').textContent(),/Color 12\.17%/);
+  await field('apply').click();
+  await maker.locator('dialog').waitFor({state:'hidden'});
+  assert.deepEqual(await snapshot(),exact);
+  assert.deepEqual(await download(page,'#preset'),bytes);
+  assert.equal(await page.evaluate(p=>tuneStudio.load(p),initial),true);
+  await page.setInputFiles('#patch-file',{name:'Recall.vstpreset',mimeType:'application/octet-stream',buffer:bytes});
+  await page.waitForFunction(()=>tuneStudio.snapshot().tracks[0].bankControls?.motion===Math.fround(.93));
+  assert.deepEqual(JSON.parse(await download(page,'#save')),exact);
   assert.equal(await page.evaluate(p=>tuneStudio.load(p),initial),true);
 }
 

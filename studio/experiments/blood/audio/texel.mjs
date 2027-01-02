@@ -1,4 +1,4 @@
-import {effectivePatch} from '../project/texel.mjs';
+import {effectiveBankControls,effectivePatch} from '../project/texel.mjs';
 import {rate} from './timing.mjs';
 
 // Validation makes a fresh copy of the model on each job. Reuse prepared
@@ -20,7 +20,7 @@ function prepared(texel,file) {
 export function trackSound(track,texel) {
   if (!texel?.createEngine) throw Error('Load the Texel engine to play this track.');
   if (track.bank) {
-    const file=track.bank,controls={color:track.color/100,motion:track.motion/100};
+    const file=track.bank,controls=effectiveBankControls(track);
     const create=file.format==='TXM1'?texel.createMovementEngine:texel.createInstrumentEngine;
     // Kit voices ignore key-up. At the lowest playback rate a 1.25 s
     // source can take sixteen times as long to reach its last frame.
