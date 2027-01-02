@@ -4,6 +4,7 @@ import { prepareInstrument } from './instrument-plan.mjs'
 import { prepareMovement, validateMovement } from './movement.mjs'
 import { crc32, defaults, parameters, unwrapState, wrapState } from './patch.mjs'
 import { frames, peak } from './instrument-signal.mjs'
+import { performanceControls } from './expression.mjs'
 
 // TXP1 is a processor state, not a list of external files. The native player
 // consumes only the bounded binary section. The builder reopens the original
@@ -29,11 +30,7 @@ export function performanceState(input, { onProgress, color, motion } = {}) {
   const plan = moving ? prepareMovement(file, 48000) : prepareInstrument(file, { onProgress })
   return packPerformance(file, plan, { color, motion })
 }
-function macros(color, motion) {
-  check([color, motion].every((value) => Number.isFinite(value) && value >= 0 && value <= 1))
-  return { color, motion }
-}
-export function packPerformance(file, plan, { color = 0.5, motion = 0.5 } = {}) {
+export function packPerformance(file, plan, mixer) {
   const json = new TextEncoder().encode(JSON.stringify(file))
   const kind = types.indexOf(file.mode ?? file.kind)
   const { points = [], zones = [], controls = [0, 0, 0, 0], audio = [], state = new Uint8Array() } = plan
@@ -76,7 +73,7 @@ export function packPerformance(file, plan, { color = 0.5, motion = 0.5 } = {}) 
     noise: 0.5,
     mode: kind === 2 ? 0 : 0.5,
     ...defaults,
-    ...macros(color, motion),
+    ...performanceControls(mixer),
     loop: Number(kind > 2 || plan.sustain),
   }
   parameters.forEach((key, i) => v.setFloat32(112 + 4 * i, params[key], true))
@@ -136,5 +133,5 @@ export function readPerformanceProgram(bytes) {
   const file = kind >= 3 ? validateMovement(raw) : validateInstrument(raw)
   check((file.mode ?? file.kind) === types[kind])
   const value = (key) => v.getFloat32(112 + 4 * parameters.indexOf(key), true)
-  return { program: file, controls: macros(value('color'), value('motion')) }
+  return { program: file, controls: performanceControls({ color: value('color'), motion: value('motion') }) }
 }

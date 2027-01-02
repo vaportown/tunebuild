@@ -6,13 +6,14 @@ import {createMovementEngine} from './movement-engine.mjs'
 class TexelProcessor extends AudioWorkletProcessor {
   constructor({processorOptions}) {
     super()
-    const {plan}=processorOptions
-    this.engine = plan?.format==='Texel motion 1' ? createMovementEngine(plan,sampleRate) :
-      plan ? createInstrumentEngine(plan,sampleRate) : createProcessor(processorOptions.state, sampleRate)
+    const {plan,controls}=processorOptions
+    this.engine = plan?.format==='Texel motion 1' ? createMovementEngine(plan,sampleRate,controls) :
+      plan ? createInstrumentEngine(plan,sampleRate,controls) : createProcessor(processorOptions.state, sampleRate)
     this.closed = false
     this.revision = 0
     if (processorOptions.start) this.engine.on(...processorOptions.start)
     this.playing = this.engine.active()
+    if (processorOptions.offline) this.port.postMessage({type:'ready'})
     this.port.onmessage = ({data}) => {
       if (!data || this.closed) return
       const {type, args, revision} = data

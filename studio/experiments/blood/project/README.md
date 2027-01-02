@@ -82,6 +82,7 @@ Call `asRoll(project)` to convert a grid to version 3 at 480 ticks per beat. It 
 | `hold` | Optional boolean on Texel tracks. In a grid it holds a key until the next attack or song end. In a piano roll each event supplies its duration. |
 | `patch` | Optional Texel patch that overrides the factory sound |
 | `bank` | Optional Texel 0.4 instrument (TXI1 key map or kit, TXM1 movement). Choose either `bank` or `patch` on a Texel track. |
+| `bankControls` | Optional with `bank`. Preserves imported Color and Motion as `{color, motion}` with two numbers from 0 to 1. |
 
 Pass the public module as `{texel}` to open, edit, or save a project containing a Texel track. A build without Texel rejects that project before changing the open document.
 
@@ -121,4 +122,4 @@ Use `readPatch(file,{texel,signal})` from `texel.mjs` to open a Texel patch (`.t
 
 Call `applyPatch(track,sound,{texel})` to import the sound or `applyFactory(track,index,{texel})` to replace it with a factory patch. Both return a new Texel track with Color and Motion in whole percentages. Level, transpose, and mute stay in the project.
 
-For a track with a `bank`, export the VST3 preset with `texel.performancePreset(track.bank,{color:track.color/100,motion:track.motion/100})`. For other Texel tracks, call `texel.vstPreset(effectivePatch(track,{texel}))`.
+For a track with a `bank`, export the VST3 preset with `texel.performancePreset(track.bank,effectiveBankControls(track))`. For other Texel tracks, call `texel.vstPreset(effectivePatch(track,{texel}))`. Both paths preserve each imported value while its slider shows the original whole percentage.

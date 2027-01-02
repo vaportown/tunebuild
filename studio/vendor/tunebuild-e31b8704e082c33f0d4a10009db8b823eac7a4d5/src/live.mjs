@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {expression} from './expression.mjs'
+import {expression, performanceControls} from './expression.mjs'
 import {encodePatch, parameters} from './patch.mjs'
 import {presets} from './presets.mjs'
 
@@ -19,7 +19,7 @@ function worklet(context, url) {
 
 /** Call from a user gesture after resuming the audio context. */
 export async function createTexel(context, {
-  patch = presets[0], destination = context.destination, note, plan,
+  patch = presets[0], destination = context.destination, note, plan, controls,
   workletURL = new URL('./texel-worklet.js', import.meta.url), onIdle,
 } = {}) {
   function trigger(key, velocity = 1, id = -1) {
@@ -32,12 +32,15 @@ export async function createTexel(context, {
     throw new TypeError('Prepare an instrument for this audio context.')
   }
   const state = plan ? undefined : encodePatch(patch)
-  // Offline rendering can finish before a MessagePort delivers the first
-  // key. A note supplied at construction always starts at frame zero.
+  const mixer = plan ? performanceControls(controls) : undefined
+  // Offline rendering can finish before the first port message. Supply
+  // the note at construction and wait for the processor before frame zero.
   const start = note === undefined ? undefined : trigger(note.key, note.velocity, note.id)
   await worklet(context, workletURL)
+  const offline = typeof context.startRendering === 'function'
   const node = new AudioWorkletNode(context, 'texel-v2', {
-    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {state, plan, start},
+    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+    processorOptions: {state, plan, start, controls: mixer, offline},
   })
   let closed = false, revision = 0
   function send(type, ...args) {
@@ -61,6 +64,21 @@ export async function createTexel(context, {
   }
   try {
     node.connect(destination)
+    if (offline) await new Promise((resolve, reject) => {
+      const fail = () => finish(new Error('The Texel audio processor could not start.'))
+      const timer = setTimeout(fail, 15000)
+      function finish(error) {
+        clearTimeout(timer)
+        node.onprocessorerror = null
+        node.port.onmessage = null
+        if (error) reject(error)
+        else resolve()
+      }
+      node.onprocessorerror = fail
+      node.port.onmessage = ({data}) => {
+        if (data?.type === 'ready') finish()
+      }
+    })
   } catch (error) {
     dispose()
     throw error

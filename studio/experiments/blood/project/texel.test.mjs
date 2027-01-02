@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {createProject,encodeMidi,history,parseProject,serializeProject,validateProject} from './index.mjs';
 import {asRoll} from './roll.mjs';
-import {applyFactory,applyPatch,decodePatch,effectivePatch,patchProject,readPatch} from './texel.mjs';
+import {trackSound} from '../audio/texel.mjs';
+import {applyFactory,applyPatch,decodePatch,effectiveBankControls,effectivePatch,patchProject,readPatch} from './texel.mjs';
 
 const lane=()=>({...createProject().tracks[0],level:35,transpose:-7,muted:true});
 
@@ -85,6 +86,68 @@ if (texelModule) {
       assert.throws(()=>decodePatch(data.slice(0,-1),options));
       assert.throws(()=>applyPatch(lane,{...file,controls},options));
     }
+  });
+
+  test('a transfer keeps both full-precision controls separately from the editable bank',async()=>{
+    const controls={color:Math.fround(.1217),motion:Math.fround(.9278)};
+    for (const bank of [texel.fitInstrument([take(60)],{method:'sample'}),texel.movementExample(4)]) {
+      const fresh=patchProject(bank,options,controls);
+      const lane=parseProject(serializeProject(fresh,options),options).tracks[0];
+      assert.deepEqual([lane.color,lane.motion],[12,93]);
+      assert.deepEqual(lane.bank,bank);
+      assert.deepEqual(effectiveBankControls(lane),controls);
+      const engine=bank.format==='TXM1'?'createMovementEngine':'createInstrumentEngine';
+      const hear=()=>trackSound(lane,{...texel,[engine]:(plan,rate,pair)=>pair}).create();
+      assert.deepEqual(hear(),controls);
+      const reopened=await readPatch(new Blob([texel.performancePreset(bank,controls)]),options);
+      assert.deepEqual(applyPatch(lane,reopened,options),lane);
+      lane.motion=34;
+      assert.deepEqual(effectiveBankControls(lane),{color:controls.color,motion:.34});
+      assert.deepEqual(hear(),{color:controls.color,motion:.34});
+      lane.motion=93;
+      assert.deepEqual(effectiveBankControls(lane),controls);
+      for (const other of [applyFactory(lane,0,options),applyPatch(lane,custom(),options),applyPatch(lane,bank,options)])
+        assert(!Object.hasOwn(other,'bankControls'));
+    }
+  });
+
+  test('using an unchanged instrument keeps the imported precision behind a moved slider',()=>{
+    const controls={color:Math.fround(.1217),motion:Math.fround(.9278)};
+    for (const bank of [texel.fitInstrument([take(60)],{method:'sample'}),texel.movementExample(4)]) {
+      const original=texel.performancePreset(bank,controls);
+      const project=patchProject(decodePatch(original,options),options);
+      project.tracks[0].motion=34;
+      const lane=parseProject(serializeProject(project,options),options).tracks[0];
+      const heard=effectiveBankControls(lane);
+      const same=applyPatch(lane,structuredClone(bank),options,heard);
+      assert.deepEqual(same.bankControls,controls);
+      assert.deepEqual(same,lane);
+      same.motion=93;
+      assert.deepEqual(texel.performancePreset(same.bank,effectiveBankControls(same)),original);
+      // A different program or a new import must use its own exact values.
+      const changed=applyPatch(lane,{...bank,name:'New instrument'},options,heard);
+      changed.motion=93;
+      assert.deepEqual(effectiveBankControls(changed),{color:controls.color,motion:.93});
+      const other={...heard,color:.1223};
+      assert.deepEqual(effectiveBankControls(applyPatch(lane,bank,options,other)),other);
+    }
+  });
+
+  test('the track accepts only a finite pair of normalized instrument controls',()=>{
+    const bank=texel.movementExample(4);
+    const ok={color:0,motion:1};
+    const project=patchProject(bank,options,ok);
+    assert.deepEqual([project.tracks[0].color,project.tracks[0].motion],[0,100]);
+    assert.throws(()=>patchProject(custom(),options,ok));
+    for (const bad of [null,[],{color:.4},{color:-.01,motion:0},{...ok,motion:1.01},
+      {...ok,motion:NaN},{...ok,color:'1'},{...ok,unexpected:true}]) {
+      assert.throws(()=>patchProject(bank,options,bad));
+      project.tracks[0].bankControls=bad;
+      assert.throws(()=>validateProject(project,options));
+    }
+    const p=patchProject(custom(),options);
+    p.tracks[0].bankControls=ok;
+    assert.throws(()=>validateProject(p,options));
   });
 
   test('large instruments preflight file type, length, interruption, and the complete project budget',async()=>{

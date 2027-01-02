@@ -15,7 +15,8 @@ export function keyboard($, options, notify, change) {
     timer,
     buffer,
     token = 0,
-    plan
+    plan,
+    controls
   let midi,
     keys = [],
     held = new Map(),
@@ -64,19 +65,22 @@ export function keyboard($, options, notify, change) {
     const ctx = audio()
     const resume = ctx.resume()
     if (!pending) {
-      const p = createTexel(ctx, { plan, workletURL: options.workletURL, destination: options.destination }).then(
-        (inst) => {
-          if (pending !== p) {
-            inst.dispose()
-            return
-          }
-          player = inst
-          player.node.onprocessorerror = () => {
-            if (player === inst) fail()
-          }
-          return player
+      const p = createTexel(ctx, {
+        plan,
+        controls,
+        workletURL: options.workletURL,
+        destination: options.destination,
+      }).then((inst) => {
+        if (pending !== p) {
+          inst.dispose()
+          return
         }
-      )
+        player = inst
+        player.node.onprocessorerror = () => {
+          if (player === inst) fail()
+        }
+        return player
+      })
       pending = p
     }
     return Promise.all([resume, pending]).then(([, p]) => p)
@@ -268,7 +272,8 @@ export function keyboard($, options, notify, change) {
       up(id)
       return
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,[contenteditable]')) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,[contenteditable]'))
+      return
     e.preventDefault()
     if (!e.repeat) down(keys[index], id)
   }
@@ -276,9 +281,10 @@ export function keyboard($, options, notify, change) {
     const start = Math.max(0, Math.min(key - 4, 119))
     return Array.from({ length: 9 }, (_, i) => start + i)
   }
-  function attach(next, key) {
+  function attach(next, key, mixer) {
     detach()
     plan = next
+    controls = mixer
     if (!next) {
       showKeys([])
       return
@@ -355,5 +361,18 @@ export function keyboard($, options, notify, change) {
       context = undefined
     }
   }
-  return { attach, play, stop, preview, send, down, up, select, detach, release, audio, playing: () => playing }
+  return {
+    attach,
+    play,
+    stop,
+    preview,
+    send,
+    down,
+    up,
+    select,
+    detach,
+    release,
+    audio,
+    playing: () => playing,
+  }
 }

@@ -17,7 +17,8 @@ import { unbase64 } from './detail.mjs'
 import { render } from './engine.mjs'
 import { presets } from './presets.mjs'
 import { movementExample } from './movement-bank.mjs'
-import { packPerformance, readPerformancePreset } from './performance.mjs'
+import { packPerformance, readPerformanceProgram } from './performance.mjs'
+import { performanceControls } from './expression.mjs'
 import { wrapState } from './patch.mjs'
 
 const take = (s) => (s.wav ? readInstrumentTake(s.wav) : prepareTake(s.channels, s.sampleRate))
@@ -46,7 +47,8 @@ function demo(kind, patch) {
         ]
   return list.map(([n, key, velocity], i) => {
     const p = patch ?? presets[n]
-    const sound = kind === 'kit' ? { ...p, seed: (p.seed + i) >>> 0 || 1 } : { ...p, color: i >= 2 ? 0.31 : 0.57 }
+    const sound =
+      kind === 'kit' ? { ...p, seed: (p.seed + i) >>> 0 || 1 } : { ...p, color: i >= 2 ? 0.31 : 0.57 }
     const channels = render(sound, {
       sampleRate: rate,
       seconds,
@@ -58,11 +60,11 @@ function demo(kind, patch) {
 }
 function load(bytes) {
   if (bytes instanceof Uint8Array && bytes[0] === 86 && bytes[1] === 83 && bytes[2] === 84 && bytes[3] === 51)
-    return readPerformancePreset(bytes)
+    return readPerformanceProgram(bytes)
   if (!(bytes instanceof Uint8Array) || bytes.length > 2 * 1024 * 1024)
     throw new Error('Choose an instrument up to 2 MiB.')
   const o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-  return o?.format === 'TXM1' ? validateMovement(o) : validateInstrument(o)
+  return { program: o?.format === 'TXM1' ? validateMovement(o) : validateInstrument(o) }
 }
 
 export function makerJob(data, progress = () => {}) {
@@ -75,9 +77,10 @@ export function makerJob(data, progress = () => {}) {
       const level = audio.reduce((s, c) => s + c.reduce((n, v) => n + v * v, 0), 0)
       return { pitch, start, seconds, level }
     })
-  if (action === 'alternatives') return fitAlternatives(sources[0], { name: options.name, onProgress: progress })
-  let program = data.program
-  if (action === 'open') program = load(data.bytes)
+  if (action === 'alternatives')
+    return fitAlternatives(sources[0], { name: options.name, onProgress: progress })
+  const input = action === 'open' ? load(data.bytes) : data
+  let program = input.program
   if (action === 'movement')
     program = data.example === undefined ? movement(options) : movementExample(data.example)
   if (action === 'fit')
@@ -87,13 +90,14 @@ export function makerJob(data, progress = () => {}) {
     })
   if (['fit', 'open', 'prepare', 'movement'].includes(action)) {
     program = program?.format === 'TXM1' ? validateMovement(program) : validateInstrument(program)
-    return { program, plan: prepare(program, sampleRate, progress) }
+    return { program, plan: prepare(program, sampleRate, progress), controls: input.controls }
   }
   const motion = program.format === 'TXM1'
   const plan = data.plan ?? prepare(program, sampleRate, progress)
+  const controls = performanceControls(input.controls)
   if (action === 'performance' || action === 'set') {
     const host = motion && plan.sampleRate !== 48000 ? prepareMovement(program, 48000) : plan
-    const state = packPerformance(program, host)
+    const state = packPerformance(program, host, controls)
     return action === 'set' ? state : wrapState(state)
   }
   if (action === 'rack')
@@ -101,13 +105,13 @@ export function makerJob(data, progress = () => {}) {
       repeat: note.repeat,
       onProgress: (i, n) => progress('Calibrating zone ' + i + ' of ' + n + '…'),
     })
-  const settings = { key: note.key, velocity: note.velocity / 127 }
+  const settings = { key: note.key, velocity: note.velocity / 127, ...controls }
   if (action === 'preset') return motion ? movementPreset(plan, settings) : instrumentPreset(plan, note)
   const current = motion
     ? renderMovement(plan, settings)
     : action === 'wav'
       ? renderInstrument(plan, { ...settings, repeat: note.repeat })
-      : instrumentNote(plan, note)
+      : instrumentNote(plan, note, controls)
   if (action === 'wav') return encodeWav(current, motion ? plan.sampleRate : rate, { format: 'pcm24' })
   if (action === 'compare') {
     let alternative, label
@@ -133,7 +137,7 @@ export function makerJob(data, progress = () => {}) {
       }
     } else if (options.method === 'nearest') {
       const v = validateInstrument({ ...program, blend: !program.blend })
-      alternative = instrumentNote(prepare(v, rate, progress), note)
+      alternative = instrumentNote(prepare(v, rate, progress), note, controls)
       label = v.blend ? 'Blended' : 'Nearest'
     } else if (options.method === 'single') {
       const candidates = program.takes.filter((t) => t.state && t.technique === program.technique)
@@ -145,7 +149,7 @@ export function makerJob(data, progress = () => {}) {
       label = 'Single fit'
     } else {
       const v = fitInstrument(sources, { ...options, attackMs: undefined, budgetBytes: undefined })
-      alternative = instrumentNote(prepare(v, rate, progress), note)
+      alternative = instrumentNote(prepare(v, rate, progress), note, controls)
       label = v.method === 'sample' ? 'Sampler' : v.method === 'hybrid' ? '48 ms hybrid' : 'Fit'
     }
     const reference = data.reference ? take(data.reference).audio : undefined

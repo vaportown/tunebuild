@@ -1,4 +1,4 @@
-import {createProject,TEXEL_COUNT,validateTexelPatch,validateTexelBank,validateTrack} from './index.mjs';
+import {createProject,TEXEL_COUNT,validateTexelPatch,validateTexelBank,validateBankControls,validateTrack} from './index.mjs';
 import {STEPS,withBars} from './arrangement.mjs';
 import {asRoll} from './roll.mjs';
 
@@ -41,8 +41,7 @@ export function decodePatch(bytes,{texel,jsonOnly=false}={}) {
       if (!texel.isPerformancePreset?.(bytes)) return validateTexelPatch(texel.readPreset(bytes),{texel});
       const {program,controls}=texel.readPerformanceProgram(bytes);
       const file=validateTexelBank(program,{texel});
-      // Carry host controls only to the two track sliders. Never accept
-      // these as extra JSON fields from a file or a browser message.
+      // Never mix host controls into the instrument's editable JSON.
       Object.defineProperty(file,presetControls,{value:controls});
       return file;
     }
@@ -64,14 +63,28 @@ function select(track,patch) {
   return track;
 }
 
-export function applyPatch(track,patch,{texel=null}={}) {
+export function applyPatch(track,patch,{texel=null}={},controls) {
   const next=validateTrack(track,{texel});
   if (isBank(patch)) {
+    const bank=validateTexelBank(patch,{texel});
+    const pair=validateBankControls(controls===undefined?patch[presetControls]??{color:.5,motion:.5}:controls);
+    // An unchanged builder echoes the current sliders, which may differ
+    // from the saved pair. Keep the original values for a later slider reset.
+    if (controls!==undefined && next.bankControls) {
+      const heard=effectiveBankControls(next);
+      if (pair.color===heard.color && pair.motion===heard.motion &&
+          JSON.stringify(bank)===JSON.stringify(next.bank)) return next;
+    }
     delete next.patch;
-    next.bank=validateTexelBank(patch,{texel});
-    return select(next,patch[presetControls]??{color:.5,motion:.5});
+    delete next.bankControls;
+    next.bank=bank;
+    select(next,pair);
+    if (pair.color!==next.color/100 || pair.motion!==next.motion/100) next.bankControls=pair;
+    return next;
   }
+  if (controls!==undefined) throw new TypeError('Choose a Texel instrument for track controls.');
   delete next.bank;
+  delete next.bankControls;
   next.patch=validateTexelPatch(patch,{texel});
   return select(next,next.patch);
 }
@@ -84,6 +97,7 @@ export function applyFactory(track,index,{texel=null}={}) {
   next.preset=index;
   delete next.patch;
   delete next.bank;
+  delete next.bankControls;
   return select(next,patch);
 }
 
@@ -95,9 +109,9 @@ export function passSeconds(patch,pitch) {
 
 // Only the direct transfer opens a fresh pattern. Loading a patch onto
 // an edited track leaves the notes, lengths, and arrangement untouched.
-export function patchProject(input,options) {
+export function patchProject(input,options,controls) {
   const project=createProject(options);
-  const lane=applyPatch(project.tracks[0],input,options),patch=lane.patch;
+  const lane=applyPatch(project.tracks[0],input,options,controls),patch=lane.patch;
   if (lane.bank) {
     const file=lane.bank,moving=file.format==='TXM1';
     const keys=moving?[]:[...new Set(file.takes.filter(t=>t.technique===file.technique).map(t=>t.key))].sort((a,b)=>a-b);
@@ -123,13 +137,21 @@ export function patchProject(input,options) {
   return withBars(project,bars);
 }
 
+// Each slider keeps its original float until edited. Returning it to
+// the initial whole percentage restores the imported precision.
+function effectiveControls(track,source) {
+  const value=key=>Math.round(source?.[key]*100)===track[key]?source[key]:track[key]/100;
+  return {color:value('color'),motion:value('motion')};
+}
+
+export function effectiveBankControls(track) {
+  return effectiveControls(track,track.bankControls);
+}
+
 export function effectivePatch(track,{texel=null}={}) {
   const lane=validateTrack(track,{texel});
   if (lane.instrument!=='texel') throw new TypeError('Select a Texel track to export a preset.');
   if (lane.bank) return lane.bank;
   const patch=lane.patch??texel.presets?.[lane.preset];
-  // The sliders show whole percentages. Keep the original float for each
-  // untouched control, including when the slider returns to its initial value.
-  const control=key=>Math.round(patch?.[key]*100)===lane[key]?patch[key]:lane[key]/100;
-  return validateTexelPatch({...patch,color:control('color'),motion:control('motion')},{texel});
+  return validateTexelPatch({...patch,...effectiveControls(lane,patch)},{texel});
 }
