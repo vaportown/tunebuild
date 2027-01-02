@@ -67,7 +67,7 @@ The checks substitute callbacks for system file pickers. Verify picker interacti
 
 ## Prepare distribution archives
 
-Use Node 24, Xcode, and a fresh, private directory on a local Mac volume that supports hard links. Export `TUNE_APP_ID` for the registered app identifier, `TUNE_VERSION` for the release version, and `TUNE_BUILD` for its build number. Defaults are `build.tune.studio`, `1.0`, and `1`. Keep the same values, editor file, and release directory for every step.
+Use Node 24, Xcode, and a fresh, private directory on a local Mac volume that supports hard links. Export `TUNE_APP_ID` for the registered app identifier, `TUNE_VERSION` for the release version, and `TUNE_BUILD` for its build number. Defaults are `build.tune.studio`, `1.1`, and `2`. Keep the same values, editor file, and release directory for every step.
 
 ```sh
 release=$(mktemp -d)

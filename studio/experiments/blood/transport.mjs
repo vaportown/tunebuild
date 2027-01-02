@@ -2,7 +2,8 @@ import {createJobs} from './audio/jobs.mjs';
 import {writeWav} from './audio/export.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
 import {auditionSeconds} from './project/notes.mjs';
-import {rate,rollPlayback} from './audio/timing.mjs';
+import {clock as songClock} from './project/clock.mjs';
+import {rate,rollPlayback,tickAt} from './audio/timing.mjs';
 
 const frame=(step,bpm)=>Math.round(step*15*rate/bpm);
 
@@ -152,19 +153,34 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     }
     return positionAt(run,elapsed);
   }
+  function audibleTick(run,pos) {
+    // At high PPQ several ticks can share one sample. The original seek
+    // and repeat positions carry more information than a frame inversion.
+    const repeat=run.looping && audio.currentTime>=run.start+run.first.total/rate;
+    const span=repeat?run.repeat:run.first;
+    if (pos===span.from) {
+      const {startTick,soloTrack,soloEvent}=span.options;
+      if (startTick!==undefined) return startTick;
+      if (soloEvent!==undefined) return run.project.tracks[soloTrack].events[soloEvent].start;
+    }
+    return tickAt(run.project,pos,run.map);
+  }
   function tick(run) {
     if (run!==active) return;
     const pos=position(run);
-    let step=Math.floor(pos*run.project.bpm/(15*rate));
-    if (pos>=frame(step+1,run.project.bpm)) step++;
-    const roll=run.project.version===3;
-    highlight(!roll && run.kind==='audition'?run.step:step);
-    if (roll||run.kind==='play') {
-      const ticksPerFrame=(run.project.ppq??480)*run.project.bpm/(60*rate);
-      const tick=pos*ticksPerFrame,nearest=Math.round(tick);
-      // Rounding a tick to a frame and back must not move the editor into
-      // the preceding measure at a seek point or loop boundary.
-      playhead?.(Math.abs(tick-nearest)<=ticksPerFrame/2?nearest:tick);
+    if (run.map) {
+      const tick=audibleTick(run,pos);
+      highlight(run.map.stepAt(tick));
+      const bar=run.map.barAt(tick);
+      const sub=Math.min(bar.meter.numerator*4-1,Math.floor((tick-bar.start)*4/bar.beat));
+      const label=(1+Math.floor(sub/4))+'.0'+(sub%4+1);
+      if (clock.textContent!==label) clock.textContent=label;
+      playhead?.(tick);
+    } else {
+      let step=Math.floor(pos*run.project.bpm/(15*rate));
+      if (pos>=frame(step+1,run.project.bpm)) step++;
+      highlight(run.kind==='audition'?run.step:step);
+      if (run.kind==='play') playhead?.(pos*480*run.project.bpm/(60*rate));
     }
     wave.draw(pos/run.length);
     raf=requestAnimationFrame(()=>tick(run));
@@ -180,7 +196,8 @@ export function transport({get,selection,head,playhead,status,report,save,filena
       const {first,repeat,length}=playback(selected,kind,looping);
       const {count,total}=first;
       const limit=!looping?count:repeat.count>1?Infinity:count+(repeat===first?0:1);
-      run=active={kind,project,step,first,repeat,length,looping,controller:new AbortController(),
+      const map=project.version===3?songClock(project):null;
+      run=active={kind,project,map,step,first,repeat,length,looping,controller:new AbortController(),
         label:'Rendering…',nodes:new Map(),next:0,limit};
       report();
       play.classList.add('playing');
@@ -192,7 +209,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
         try {
           await writeWav({frames:total,count,read:i=>i?jobs.next():jobs.render(project),
             signal:run.controller.signal,save,bridge,name:filename('wav'),
-            progress(i){run.label='Exporting bar '+(i+1)+' of '+count;status();}});
+            progress(i){run.label='Exporting '+(project.bars===count?'bar ':'part ')+(i+1)+' of '+count;status();}});
         } finally {wav.disabled=false;}
         if (run===active) stop();
         return;
@@ -227,7 +244,7 @@ export function transport({get,selection,head,playhead,status,report,save,filena
     if (run?.kind!=='play') return;
     if (run.project.version===3) {
       const cursor=run.start===undefined?selection().cursor:
-        Math.round(position(run)*run.project.ppq*run.project.bpm/(60*rate));
+        Math.min(run.map.ticks-1,Math.round(audibleTick(run,position(run))));
       return render('play',{cursor});
     }
     if (!run.nodes.size) return;

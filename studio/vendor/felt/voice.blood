@@ -1,0 +1,26 @@
+/// One dry, deterministic note for the Studio worker's bounded PCM cache.
+namespace studio.felt
+
+@export("studio_felt")
+pub fn play(key: u32, velocity: u32, frames: u32, mut left: [f32], mut right: [f32]) -> i32 {
+    if key > 127u32 || velocity == 0u32 || velocity > 127u32 || frames == 0u32 ||
+        frames > 88200u32 || left.len() != right.len() || left.len() <= frames.to_u64() ||
+        left.len() > 132300 { return 1 }
+    let rate = sounds.SampleRate.from_hz(44100u32) catch { sounds.RateError { .. } => return 2 }
+    let spec = sounds.StreamSpec { rate, seed: 1, trace_s: 0.0 }
+    let knobs = sounds.PhysKnobs.felt_intimate()
+    knobs.room_mix = 0.0
+    let inst = sounds.FeltUpright.new()
+    inst.set_knobs(knobs)
+    let keyed = sounds.LegacyKeyed.with_knobs(move inst, knobs)
+    keyed.set_dry(true)
+    let renderer = sounds.Resampled.from_studio(move keyed)
+    let stream = sounds.Stream.open(move renderer, spec) catch { sounds.RateError { .. } => return 3 }
+    let note = sounds.NoteRef { key: key.to_u8() }
+    let events: [sounds.Event; 2] = [
+        sounds.Event { frame: 0, what: .NoteOn { note, vel: sounds.Norm.of(velocity.to_f32() / 127.0) } },
+        sounds.Event { frame: frames.to_u64(), what: .NoteOff { note, vel: sounds.Norm.of(64.0 / 127.0) } },
+    ]
+    stream.process(events, mut left, mut right)
+    0
+}

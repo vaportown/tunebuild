@@ -1,9 +1,10 @@
 import {gateEnd,soundingPitch} from './notes.mjs';
+import {clock,timingMaps} from './clock.mjs';
 import {BEND,PROGRAM} from './roll.mjs';
 
 const legacy=480, ticks=legacy/4;
-const program={epiano:4,bass:38};
-const name={epiano:'Electric piano',bass:'Bass',kit:'Drums',texel:'Texel'};
+const program={epiano:4,felt:0,bass:38};
+const name={epiano:'Electric piano',felt:'Felt upright',bass:'Bass',kit:'Drums',texel:'Texel'};
 
 function chunk(tag,bytes) {
   const length=bytes.length;
@@ -87,23 +88,28 @@ function rollLane(track,index,length,lyrics) {
 
 // One conductor and one MTrk per instrument. Empty and muted tracks keep
 // their order and final rest when the file opens in a DAW.
-export function midiFile({version,bpm,tracks,bars,ppq=legacy,sections=[],lyrics=[]}) {
-  const length=version===3?bars*4*ppq:tracks[0].notes.length*ticks;
-  const micros=Math.round(60e6/bpm);
+export function midiFile(project) {
+  const {version,tracks,ppq=legacy,sections=[],lyrics=[]}=project;
+  const length=version===3?clock(project).ticks:tracks[0].notes.length*ticks;
+  const {tempos,meters}=timingMaps(project);
   const header=chunk('MThd',[0,1,0,1+tracks.length,ppq>>>8,ppq&255]);
-  const events=[0,0xff,0x51,3,micros>>>16,(micros>>>8)&255,micros&255,0,0xff,0x58,4,4,2,24,8];
-  const labels=sections.map(({tick,text})=>({tick,text,kind:6}));
+  const events=[],conductorEvents=[];
+  for (const {tick,micros} of tempos)
+    conductorEvents.push([tick,0xff,0x51,3,micros>>>16,(micros>>>8)&255,micros&255]);
+  for (const {tick,numerator,denominator,clocks=24,thirtySeconds=8} of meters)
+    conductorEvents.push([tick,0xff,0x58,4,numerator,Math.log2(denominator),clocks,thirtySeconds]);
+  for (const {tick,text} of sections) conductorEvents.push([tick,...textEvent(6,text)]);
   const byTrack=new Map();
   for (const line of lyrics) {
-    if (line.track===undefined) labels.push({...line,kind:5});
+    if (line.track===undefined) conductorEvents.push([line.tick,...textEvent(5,line.text)]);
     else {
       if (!byTrack.has(line.track)) byTrack.set(line.track,[]);
       byTrack.get(line.track).push(line);
     }
   }
   let at=0;
-  for (const {tick,text,kind} of labels.sort((a,b)=>a.tick-b.tick)) {
-    events.push(...delta(tick-at),...textEvent(kind,text));
+  for (const [tick,...message] of conductorEvents.sort((a,b)=>a[0]-b[0])) {
+    events.push(...delta(tick-at),...message);
     at=tick;
   }
   const conductor=end(events,length-at);

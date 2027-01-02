@@ -2,7 +2,7 @@
 // browser host's text shaping and high DPI canvases for the dense timeline.
 export const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 export const noteName=n=>names[n%12]+(Math.floor(n/12)-1);
-export const timbre={epiano:'Keys',bass:'Bass',kit:'Drums',texel:'Texel'};
+export const timbre={epiano:'Keys',felt:'Felt upright',bass:'Bass',kit:'Drums',texel:'Texel'};
 const palette=['#5cdbb8','#baa6ff','#fbb166','#fd819f','#7dc4ff','#ff9877','#e6da86','#e2a1ff'];
 export const color=i=>palette[i%palette.length];
 export const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
@@ -41,7 +41,33 @@ export function geometry(canvas,top,first,span) {
     x:tick=>left+Math.round((tick-first)*width/span)};
 }
 
-function background(ctx,g,ppq,drums,division,loop) {
+function gridLines(g,map,ppq,division) {
+  const lines=[];
+  for (const bar of map.bars) {
+    if (bar.end<=g.first || bar.start>=g.first+g.span) continue;
+    function mark(tick,type,number) {
+      if (tick<g.first || tick>=bar.end || tick>=g.first+g.span) return;
+      lines.push({x:g.x(tick),type,number});
+    }
+    const cell=ppq/(division||4),width=g.width/g.span;
+    if (cell*width>=6) {
+      for (let i=1;i*cell<bar.width;i++) {
+        const tick=bar.start+Math.round(i*cell);
+        if (tick>bar.start && (i*cell)%bar.beat) mark(tick,'cell');
+      }
+    }
+    if (width*bar.beat>=9) {
+      for (let n=1;n<bar.meter.numerator;n++) {
+        const tick=bar.start+Math.round(n*bar.beat);
+        if (tick>bar.start) mark(tick,'beat',width*bar.beat>52?n+1:undefined);
+      }
+    }
+    mark(bar.start,'bar',bar.index+1);
+  }
+  return lines.sort((a,b)=>a.x-b.x);
+}
+
+function background(ctx,g,lines,drums,loop) {
   const {rows,row,ruler,left,width,top,base,first,span,x}=g;
   ctx.fillStyle='#12151b';ctx.fillRect(0,0,width+left,base+g.strip+8);
   for (let i=0;i<rows;i++) {
@@ -56,20 +82,16 @@ function background(ctx,g,ppq,drums,division,loop) {
     }
   }
   ctx.fillStyle='#202630';ctx.fillRect(0,0,width+left,ruler-1);
-  const beat=width*ppq/span,unit=division||4;
-  const stride=beat/unit>=6?1:beat>=10?unit:unit*4*Math.max(1,Math.ceil(16/(4*beat)));
   let last=-100;
   ctx.save();ctx.beginPath();ctx.rect(left,0,width,base);ctx.clip();
-  for (let i=Math.max(0,Math.floor(first*unit/ppq/stride)*stride);i<=(first+span)*unit/ppq;i+=stride) {
-    const a=x(i*ppq/unit),bar=i%(unit*4)===0,down=i%unit===0;
-    ctx.fillStyle=bar?'#657080':down?'#39414f':'#2b303b';
-    ctx.fillRect(a,down?0:ruler,1,base);
-    if (bar || down&&beat>52) {
-      if (a+4>last+32) {
-        ctx.fillStyle=bar?'#eef0f7':'#949eaf';
-        ctx.fillText(bar?String(1+i/unit/4):'· '+(1+i/unit%4),a+5,10);
-        last=a;
-      }
+  for (const {x:a,type,number} of lines) {
+    const bar=type==='bar';
+    ctx.fillStyle=bar?'#657080':type==='beat'?'#39414f':'#2b303b';
+    ctx.fillRect(a,type==='cell'?ruler:0,1,base);
+    if (number && a+4>last+32) {
+      ctx.fillStyle=bar?'#eef0f7':'#949eaf';
+      ctx.fillText(bar?String(number):'· '+number,a+5,10);
+      last=a;
     }
   }
   if (loop) {
@@ -78,9 +100,9 @@ function background(ctx,g,ppq,drums,division,loop) {
   ctx.restore();
 }
 
-function overview(canvas,project,lane,g) {
+function overview(canvas,project,lane,g,ticks) {
   const ctx=pen(canvas),w=canvas.clientWidth,h=canvas.clientHeight;
-  const scale=w/(project.bars*4*project.ppq),band=(h-8)/project.tracks.length;
+  const scale=w/ticks,band=(h-8)/project.tracks.length;
   ctx.fillStyle='#12151b';ctx.fillRect(0,0,w,h);
   for (const [i,t] of project.tracks.entries()) {
     ctx.fillStyle=color(i);ctx.globalAlpha=t.muted ? .18 : i===lane ? 1 : .55;
@@ -97,7 +119,7 @@ function overview(canvas,project,lane,g) {
 
 // The track overview uses the same time scale as the editor. Fit pitch per
 // instrument so a bass part and a high lead can both use the whole lane.
-function stackTrack(ctx,ui,t,i,grid,band,marks,lane) {
+function stackTrack(ctx,ui,t,i,grid,band,marks,lane,lines) {
   const {left,width,ruler}=grid;
   const origin=ruler+(i%4)*band;
   let low=127,high=0;
@@ -118,12 +140,10 @@ function stackTrack(ctx,ui,t,i,grid,band,marks,lane) {
       ctx.fillStyle='#3a4654';ctx.fillRect(left,y,width,1);
     }
   }
-  const beat=width*grid.ppq/grid.span;
-  const step=beat>=14?1:4*Math.max(1,Math.ceil(12/(4*beat)));
-  const from=Math.ceil(grid.first/grid.ppq/step)*step;
-  for (let n=from;n*grid.ppq<grid.first+grid.span;n+=step) {
-    ctx.fillStyle=n%4?'#2a313c':'#465261';
-    ctx.fillRect(grid.x(n*grid.ppq),origin+18,1,band-19);
+  for (const {x,type} of lines) {
+    if (type==='cell') continue;
+    ctx.fillStyle=type==='beat'?'#2a313c':'#465261';
+    ctx.fillRect(x,origin+18,1,band-19);
   }
   ctx.fillStyle=color(i);
   ui.layout(t.events,0,t.events.length,{...grid,top,rows,row:1},(id,dx,dy,w)=>{
@@ -139,7 +159,8 @@ export function drawRoll(canvas,mini,ui,state) {
   const {project,lane,selected,grid,division,ghosts,control,loop,stacked}=state;
   const {left,width,row,ruler,base,strip,x}=grid;
   const track=project.tracks[lane],ctx=pen(canvas),marks=[],chords=new Map();
-  background(ctx,grid,project.ppq,track.instrument==='kit',division,loop);
+  const lines=gridLines(grid,state.map,project.ppq,division);
+  background(ctx,grid,lines,track.instrument==='kit',loop);
   ctx.fillStyle='#9ba9bb';ctx.fillText('Bar',6,11);ctx.fillText('Chord',6,27);
   ctx.fillText(control<0?'Vel':'CC',6,base+16);
   ctx.fillStyle='#313947';ctx.fillRect(left,base+strip/2,width,1);
@@ -211,7 +232,7 @@ export function drawRoll(canvas,mini,ui,state) {
   const count=Math.min(4,project.tracks.length-page);
   const band=(canvas.clientHeight-ruler)/count;
   if (stacked) for (let i=page;i<page+count;i++)
-    stackTrack(ctx,ui,project.tracks[i],i,{...grid,ppq:project.ppq},band,marks,lane);
-  overview(mini,project,lane,grid);
+    stackTrack(ctx,ui,project.tracks[i],i,grid,band,marks,lane,lines);
+  overview(mini,project,lane,grid,state.map.ticks);
   return {marks,points,page,band};
 }

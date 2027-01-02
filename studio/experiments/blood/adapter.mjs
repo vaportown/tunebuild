@@ -1,6 +1,7 @@
 import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
 import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
+import {changeTempo,clock} from './project/clock.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
 import {pattern,writePattern,editPattern,stepSelection,stepGate} from './pattern.mjs';
 import {pianoRoll} from './piano.mjs';
@@ -70,7 +71,7 @@ function refresh(flags) {
   get('copy-notice').hidden=!changed || download!==project;
   get('storage').textContent=changed?'Unsaved edits':'Local project';
   get('storage').classList.toggle('unsaved',changed);
-  arrangement();
+  arrangement(clock(project));
   roll.load(project,lane,bar,flags);
   status();
 }
@@ -237,7 +238,7 @@ function bindField(key) {
   function input(event) {
     const final=event.type==='change';
     const value=key==='title'?field.value.trim():field.valueAsNumber;
-    try {change({...project,[key]:value},{field:key,group});}
+    try {change(key==='bpm'?changeTempo(project,value):{...project,[key]:value},{field:key,group});}
     catch (error) {if (final) report(error);}
     if (final) {
       typing=undefined;
@@ -291,7 +292,7 @@ function importSource() {
   const kind=new URLSearchParams(location.search).get('import');
   if (kind==='midi') {
     get('import-midi').classList.add('prompt');
-    showMidi('Choose Import MIDI to edit a local .mid file up to 2 MiB. Studio uses one tempo, up to 64 tracks, and 4/4.');
+    showMidi('Choose Import MIDI to edit a local .mid file up to 2 MiB. Studio follows tempo and meter changes on up to 64 tracks.');
   } else if (kind!=='texel' || !texel) return;
   if (window.parent===window || !['http:','https:'].includes(location.protocol)) return;
   const {origin}=location;
@@ -324,15 +325,15 @@ function noteOn(note,velocity,channel) {
   if (![note,velocity,channel].every(Number.isInteger) || note<0 || note>127 ||
       velocity<1 || velocity>127 || channel<0 || channel>15) return false;
   if (roll.shown()) return roll.record(note,velocity);
-  const at=selection().step,ppq=project.ppq;
+  const map=clock(project);
   const pitch=note-selected().transpose;
   if (pitch<0||pitch>127) return false;
   const prior=step;
   try {
     const next=structuredClone(project);
-    const gate=stepGate(at,ppq);
+    const gate=stepGate(map.bars[bar],step);
     next.tracks[lane].events.push({pitch,velocity,...gate});
-    const cursor=Math.min(Math.floor((gate.start+gate.duration)*4/ppq),project.bars*STEPS-1);
+    const cursor=map.stepAt(gate.start+gate.duration);
     step=cursor%STEPS;
     change(next,{at:Math.floor(cursor/STEPS)});
     return true;
@@ -363,14 +364,14 @@ function ready(panel) {
       loadPanel();refresh();
     },
     seek(tick) {
-      const ppq=roll.state().project.ppq;
-      const absolute=Math.floor(tick*4/ppq);
+      const absolute=clock(project).stepAt(tick);
       bar=Math.floor(absolute/STEPS);step=absolute%STEPS;
+      loadPanel();
       refresh({following:true});
       player.seek(tick);
     },
   });
-  arrangement=arranger({get,selection,navigate,replace(next,at) {
+  arrangement=arranger({get,selection,navigate,report,replace(next,at) {
     try {change(next,{at});} catch (error) {report(error);}
   }});
   if (texel) {

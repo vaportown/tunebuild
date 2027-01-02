@@ -97,19 +97,23 @@ main{max-width:1360px}header{padding-bottom:12px}
 .time-lane>div{position:relative;height:100%;min-width:0;overflow:hidden}
 #editor .time-lane button{position:absolute;top:2px;height:22px;padding:0 5px;border:0;border-left:2px solid var(--tone);border-radius:2px;
 background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-size:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#tempos{--tone:#90e3cb}#meters{--tone:#c7b2ff}
+#edit-timing{font-variant-numeric:tabular-nums;color:var(--accent)}
+#timing-form p{margin:0 0 12px;color:var(--quiet);font-size:13px}
+#timing-form :is(#timing-numerator,#timing-denominator){width:80px;flex:auto}
 #sections{--tone:#e8c284}#lyrics{--tone:#9ac6f8}
 #editor .time-lane button[aria-current=true],#editor .time-lane button:hover{background:var(--tone);color:#161e29}
-#label-editor{width:min(390px,95vw);padding:16px;border:1px solid #3d4554;border-radius:12px;color:var(--ink);background:#171b23}
-#label-editor::backdrop{background:#080b10b8}
-#label-editor section{margin:0 0 12px;gap:7px}
-#label-editor section:last-child{margin:4px 0 0}
-#label-editor h2{font-size:17px;font-weight:620;margin:0 0 14px}
-#label-editor :is(label,input,select){flex:1}
-#label-editor label{flex-wrap:nowrap;min-width:0}
-#label-editor #label-text{width:100%;flex:auto}
-#label-number{margin-right:auto;color:var(--quiet);font-size:12px}
-#label-delete{color:#ecb0a3;margin-right:auto}
-#label-error{display:block;font-size:13px;margin-bottom:10px;color:#ffaaa4}
+:is(#label-editor,#timing-editor){width:min(390px,95vw);padding:16px;border:1px solid #3d4554;border-radius:12px;color:var(--ink);background:#171b23}
+:is(#label-editor,#timing-editor)::backdrop{background:#080b10b8}
+:is(#label-editor,#timing-editor) section{margin:0 0 12px;gap:7px}
+:is(#label-editor,#timing-editor) section:last-child{margin:4px 0 0}
+:is(#label-editor,#timing-editor) h2{font-size:17px;font-weight:620;margin:0 0 14px}
+:is(#label-editor,#timing-editor) :is(label,input,select){flex:1}
+:is(#label-editor,#timing-editor) label{flex-wrap:nowrap;min-width:0}
+:is(#label-editor,#timing-editor) #label-text{width:100%;flex:auto}
+#label-number,#timing-number,#timing-position{margin-right:auto;color:var(--quiet);font-size:12px}
+#label-delete,#timing-delete{color:#ecb0a3;margin-right:auto}
+#label-error,#timing-error{display:block;font-size:13px;margin-bottom:10px;color:#ffaaa4}
 #overview{height:50px;cursor:ew-resize}
 #piano{height:clamp(335px,36vw,520px);cursor:crosshair}
 #piano:focus-visible{outline:1px solid #5cdbb8}
@@ -164,7 +168,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <button id="confirm-copy">I saved a copy</button></section>
 <section id="transport">
 <div class="row"><button class="primary" id="play" disabled>▶ Play</button><button id="loop" aria-pressed="true">Loop</button></div>
-<span id="clock">1.01</span><label><input id="bpm" type="number" min="60" max="180" step="1" value="120" aria-label="Tempo">bpm</label>
+<span id="clock">1.01</span><label title="Starting tempo">Start<input id="bpm" type="number" min="20" max="400" step="1" value="120" aria-label="Starting tempo">bpm</label>
 <canvas id="meter" width="440" height="52"></canvas>
 <div class="row" id="edit"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="audition" disabled>Audition</button></div>
 </section>
@@ -172,6 +176,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <div class="row"><button id="previous-bar" aria-label="Previous bar">‹</button>
 <label>Bar <select id="bar"></select></label><button id="next-bar" aria-label="Next bar">›</button>
 <span id="duration"></span></div>
+<button id="edit-timing" title="Edit tempo and meter changes at MIDI ticks">Timing · 4/4</button>
 <div class="row"><button id="insert-bar" title="Insert an empty bar after this bar">+ Insert bar</button>
 <button id="copy-bar" title="Duplicate this bar and all tracks">Copy bar</button>
 <button id="delete-bar" class="faint" title="Remove this bar across all tracks">Delete bar</button></div>
@@ -194,6 +199,8 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <div id="chart">
 <canvas id="overview" aria-label="Full arrangement. Drag to navigate." tabindex="0"></canvas>
 <div id="timed-text" hidden>
+<div class="time-lane" id="tempos" hidden><b>Tempo</b><div></div></div>
+<div class="time-lane" id="meters" hidden><b>Meter</b><div></div></div>
 <div class="time-lane" id="sections" hidden><b>Part</b><div></div></div>
 <div class="time-lane" id="lyrics" hidden><b>Lyrics</b><div></div></div>
 </div>
@@ -207,6 +214,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <button id="center-note" title="Center the selected pitch">Center</button>
 </div>
 <label class="position">Scroll<input id="pan-time" type="range" min="0" step="1" value="0" aria-label="Scroll timeline"></label>
+<button id="loop-bar" aria-pressed="false" title="Repeat the current bar">Loop bar</button>
 <button id="loop-window" aria-pressed="false" title="Repeat the visible range">Loop view</button>
 </section>
 <section id="properties">
@@ -222,7 +230,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <div id="surface" inert><canvas id="back"></canvas><canvas id="labels"></canvas><div id="access"></div></div>
 <section id="instrument">
 <span id="voice">Track 1</span>
-<select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
+<select id="instrument-choice" aria-label="Instrument"><option value="epiano">Electric piano</option><option value="felt">Felt upright</option><option value="bass">Sub bass</option><option value="kit">Drum kit</option></select>
 <div class="row" id="patches" hidden><select id="bank" aria-label="Texel preset"></select>
 <button id="import">Load patch</button><button id="preset">Save patch</button></div>
 <div class="row" id="roll-mix"><input id="track-name" maxlength="96" placeholder="Name track" aria-label="Track name">
@@ -230,7 +238,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <label>Transpose<input id="roll-transpose" type="number" min="-12" max="12"></label>
 <label id="tone-value">Color<input id="roll-color" type="number" min="0" max="100"></label><label id="motion-value">Motion<input id="roll-motion" type="number" min="0" max="100"></label>
 <button id="remove-track" class="faint">Remove track</button></div>
-<span id="pattern-help">First attack in each sixteenth, pitches 36–84. Use the roll to edit every note.</span>
+<span id="pattern-help">16 equal steps per bar. First attack per step, pitches 36–84. Use the roll to edit every note.</span>
 <button id="duplicate" class="faint" title="Repeat the first eight steps on this track in the current bar">Copy first 8</button>
 <button class="faint" id="clear" title="Clear this track in the current bar">Clear 16 steps</button>
 </section>
@@ -238,11 +246,29 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <section id="files"><output id="sound">Loading the studio…</output>
 <button id="import-midi">Import MIDI</button><button id="midi">Export MIDI</button><button id="wav">Export WAV</button></section>
 <output id="error" hidden></output>
-<footer><span id="tips">Tap to draw. Drag a note to move it or its end to resize. Drag the ruler to seek.</span><span>4/4</span></footer>
+<footer><span id="tips">Tap to draw. Drag a note to move it or its end to resize. Drag the ruler to seek.</span><span id="signature">4/4</span></footer>
 <input hidden id="project-file" type="file" accept=".json,application/json">
 <input hidden id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
 <input hidden id="patch-file" type="file" accept=".texel.json,.json,.txl,.txl1,.txl2,.vstpreset,application/json,application/octet-stream">
 </main>
+<dialog id="timing-editor" aria-labelledby="timing-title">
+<form id="timing-form">
+<h2 id="timing-title">Tempo &amp; meter</h2>
+<section><label>Change<select id="timing-kind"><option value="tempos">Tempo</option><option value="meters">Meter</option></select></label></section>
+<section><span id="timing-number"></span><button type="button" id="timing-prev" aria-label="Previous change">‹</button>
+<button type="button" id="timing-next" aria-label="Next change">›</button><button type="button" id="timing-add">New</button></section>
+<section><label>Tick<input id="timing-tick" type="number" min="0" step="1" required></label>
+<button type="button" id="timing-cursor">Use cursor</button><button type="button" id="timing-jump">Go to</button></section>
+<section><span id="timing-position"></span></section>
+<section id="timing-speed"><label>Quarter notes per minute<input id="timing-bpm" type="number" min="20" max="400" step="any" required></label></section>
+<section id="timing-meter"><label>Meter<input id="timing-numerator" type="number" min="1" max="32" step="1" aria-label="Beats per bar" required> /
+<select id="timing-denominator" aria-label="Beat unit"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option><option>64</option></select></label></section>
+<p>Choose New to add a change at the cursor. A meter change starts a bar. Notes stay on their original ticks.</p>
+<output hidden id="timing-error"></output>
+<section><button id="timing-delete" type="button" class="faint">Delete</button><button id="timing-cancel" type="button">Cancel</button>
+<button id="timing-apply" type="submit" class="primary">Apply</button></section>
+</form>
+</dialog>
 <dialog id="label-editor" aria-labelledby="label-title">
 <form id="label-form">
 <h2 id="label-title">Sections &amp; lyrics</h2>

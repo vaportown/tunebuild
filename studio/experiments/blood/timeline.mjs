@@ -1,3 +1,4 @@
+import {signature,tempoLabel} from './timing-editor.mjs';
 import {MAX_TEXT,safeText} from './project/timeline.mjs';
 
 // Both views share a time axis. Bound the number of visible labels by the
@@ -19,7 +20,7 @@ function groups(items,grid,carry) {
   return result;
 }
 
-export function timeline({get,state,commit,jump}) {
+export function timeline({get,state,commit,jump,timing}) {
   const pane=get('timed-text'),dialog=get('label-editor'),form=get('label-form');
   const kind=get('label-kind'),track=get('label-track'),tick=get('label-tick'),text=get('label-text');
   const error=get('label-error'),count=get('label-number');
@@ -41,10 +42,10 @@ export function timeline({get,state,commit,jump}) {
     error.hidden=true;
   }
   function open(type,i) {
-    const {project,cursor}=state();
+    const {project,cursor,ticks}=state();
     loaded=project;at=cursor;
     kind.value=type;
-    tick.max=loaded.bars*4*loaded.ppq;
+    tick.max=ticks;
     track.replaceChildren(new Option('Whole song',''));
     loaded.tracks.forEach((t,n)=>track.add(new Option((n+1)+(t.name?' · '+t.name:''),String(n))));
     show(i);
@@ -90,29 +91,30 @@ export function timeline({get,state,commit,jump}) {
   dialog.onclose=()=>{loaded=null;text.value='';track.replaceChildren();};
   function draw(project,grid) {
     if (dialog.open && loaded!==state().project) dialog.close();
-    const {sections,lyrics}=project;
+    const {sections,lyrics,tempos,meters}=project;
     const {first,span,width,left}=grid;
-    if (last && last.sections===sections && last.lyrics===lyrics &&
+    if (last && last.tempos===tempos && last.meters===meters && last.sections===sections && last.lyrics===lyrics &&
       last.first===first && last.span===span && last.width===width && last.left===left) return;
-    last={sections,lyrics,first,span,width,left};
-    pane.hidden=!sections?.length&&!lyrics?.length;
+    last={sections,lyrics,tempos,meters,first,span,width,left};
+    pane.hidden=!sections?.length&&!lyrics?.length&&!(tempos?.length>1)&&!meters?.length;
     pane.style.setProperty('--label-width',left+'px');
     visible=[];
-    for (const key of ['sections','lyrics']) {
+    for (const key of ['tempos','meters','sections','lyrics']) {
       const lane=get(key),target=lane.lastElementChild,entries=project[key];
       target.replaceChildren();
-      lane.hidden=!entries?.length;
+      lane.hidden=!entries?.length || (key==='tempos'&&entries.length===1);
       if (lane.hidden) continue;
-      const marks=groups(entries,grid,key==='sections');
+      const marks=groups(entries,grid,key!=='lyrics');
       for (const [i,m] of marks.entries()) {
         const value=entries[m.index];
         const node=document.createElement('button');
         node.dir='auto';
-        node.textContent=value.text+(m.count>1?' +'+(m.count-1):'');
-        node.title=value.text+' · Tick '+value.tick+(value.track===undefined?'':' · Track '+(value.track+1));
+        const label=key==='meters'?signature(value):key==='tempos'?tempoLabel(value):value.text;
+        node.textContent=label+(m.count>1?' +'+(m.count-1):'');
+        node.title=label+' · Tick '+value.tick+(value.track===undefined?'':' · Track '+(value.track+1));
         node.style.left=m.x+'px';
         node.style.width=Math.max(1,(marks[i+1]?.x??width)-m.x-2)+'px';
-        node.onclick=()=>open(key,m.index);
+        node.onclick=()=>value.text===undefined?timing.open(key,m.index):open(key,m.index);
         target.append(node);
         visible.push({node,start:m.tick,end:marks[i+1]?.tick??Infinity});
       }

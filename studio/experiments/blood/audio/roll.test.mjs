@@ -313,3 +313,116 @@ test('seeking into a long Texel hit or held voice preserves its original attack 
     }
   }
 });
+
+test('the same quarter-note impulses in 4/4 at 120 then 60 bpm reach WAV and the speaker clock',async t=>{
+  const {importMidi}=await import('../project/midi-import.mjs');
+  const {encodeMidi,parseProject,serializeProject}=await import('../project/index.mjs');
+  // Hand-encoded format 0, PPQ 480. A one-tick closed hat on beats one
+  // and two of each bar. Tempo changes on the second downbeat.
+  const data=[0,255,88,4,4,2,24,8,0,255,81,3,7,161,32,
+    0,153,42,100,1,137,42,0,0x83,0x5f,153,42,100,1,137,42,0,
+    0x8b,0x1f,255,81,3,15,66,64,
+    0,153,42,100,1,137,42,0,0x83,0x5f,153,42,100,1,137,42,0,0x8b,0x1f,255,47,0];
+  const bytes=Uint8Array.from([77,84,104,100,0,0,0,6,0,0,0,1,1,224,
+    77,84,114,107,0,0,0,data.length,...data]);
+  const {project:p}=importMidi(bytes);
+  assert.deepEqual(p.tracks[0].events.map(n=>n.start),[0,480,1920,2400]);
+  assert.deepEqual(p.tempos,[{tick:0,micros:500000},{tick:1920,micros:1000000}]);
+  assert.deepEqual(importMidi(encodeMidi(parseProject(serializeProject(p)))).project,p);
+  const blocks=[...renderBlocks(p)];
+  assert.deepEqual(blocks.map(b=>b.left.length),[88200,176400]);
+  const attack=blocks[0].left.slice(0,1024);
+  assert.ok(playing(attack));
+  assert.deepEqual(blocks[0].left.slice(22050,23074),attack);
+  assert.deepEqual(blocks[1].left.slice(0,1024),attack);
+  assert.deepEqual(blocks[1].left.slice(44100,45124),attack);
+  assert.ok(!playing(blocks[1].left.slice(22050,23074)));
+  const selected={project:p,cursor:2400,loopStart:1920,loopEnd:3840};
+  const plan=rollPlayback(selected,'wav',true).first;
+  let wav;
+  await writeWav({frames:plan.total,count:plan.count,read:i=>blocks[i],progress(){},
+    signal:new AbortController().signal,async save(ext,blob){wav=Buffer.from(await blob.arrayBuffer());}});
+  assert.equal(wav.length,44+264600*4);
+  assert.equal(wav.readUInt32LE(40),264600*4);
+  for (const offset of [0,22050,88200,132300]) {
+    for (let i=0;i<attack.length;i++)
+      assert.ok(Math.abs(wav.readInt16LE(44+(offset+i)*4)-attack[i]*32767)<2);
+  }
+  const {player,nodes,errors,ticks,advance,elements,messages}=playerFixture(t,selected);
+  await player.play();
+  assert.deepEqual(errors,[]);
+  assert.equal(nodes[0].buffer.length,3*rate);
+  assert.equal(nodes[1].buffer.length,4*rate);
+  assert.ok(nodes[1].loop);
+  assert.equal(ticks.at(-1),2400);
+  advance(nodes[1].when+1);
+  assert.equal(Math.round(ticks.at(-1)),2400);
+  await elements.loop.onclick();
+  assert.equal(messages.at(-1).startTick,2400);
+  assert.equal(nodes.at(-1).buffer.length,3*rate);
+  await player.seek(1920);
+  assert.equal(ticks.at(-1),1920);
+  assert.deepEqual(errors,[]);
+  player.stop();
+});
+
+test('tempo changes inside a held gate move CC, sustain release, and seek to exact frames',()=>{
+  const p={...project('texel',[note(240,300)],2),bpm:120,ppq:480,
+    tempos:[{tick:0,micros:500000},{tick:480,micros:1000000},{tick:1440,micros:500000}],
+    meters:[{tick:0,numerator:3,denominator:4},{tick:1440,numerator:7,denominator:8}]};
+  p.tracks[0].controls=[{tick:300,controller:64,value:127},{tick:720,controller:1,value:127},
+    {tick:1680,controller:64,value:0}];
+  const calls=[];
+  const texel={presets:[{name:'Test',mode:'note',motion:.5,color:.5}],validatePatch:x=>x,
+    createEngine(){
+      let at=0;
+      return {
+        on(){calls.push(['on',at]);},off(){calls.push(['off',at]);},
+        wheel(){calls.push(['wheel',at]);},process(l){at+=l.length;},
+      };
+    }};
+  const blocks=[...renderBlocks(p,{texel})];
+  assert.deepEqual(blocks.map(b=>b.left.length),[110250,77175]);
+  assert.deepEqual(calls,[['on',11025],['wheel',44100],['off',121275]]);
+  calls.length=0;
+  const seek=renderBlocks(p,{texel,startTick:1440}).next().value;
+  assert.equal(seek.left.length,77175);
+  assert.deepEqual(calls,[['on',0],['wheel',33075],['off',110250]]);
+});
+
+test('tempo sums round once, even at fractional rates and uneven section boundaries',async()=>{
+  const {tickAt}=await import('./timing.mjs');
+  const p={...project('kit',[],15),bpm:120,ppq:97,
+    tempos:[{tick:0,micros:500001},...Array.from({length:3900},(_,i)=>({tick:i+1,micros:650000+(i%127)}))]};
+  const {clock}=await import('../project/clock.mjs');
+  const map=clock(p);
+  let total=0;
+  for (const {tick,micros} of p.tempos) {
+    const at=frameAt(p,tick,map);
+    assert.equal(at,Math.round(total*441/(97*10000)));
+    assert.equal(tickAt(p,at,map),tick);
+    total+=micros;
+  }
+  const slow={...project('kit',[],1),bpm:20,meters:[{tick:0,numerator:32,denominator:1}]};
+  const span=rollSpan(slow);
+  assert.equal(span.total,384*rate);
+  assert.ok(span.edges.slice(1).every((edge,i)=>edge>span.edges[i] && edge-span.edges[i]<=4*rate));
+});
+
+test('a seek and loop keep the exact requested tick when several ticks share a frame',async t=>{
+  const p={...project('kit',[],2),bpm:400,ppq:32767,
+    meters:[{tick:0,numerator:7,denominator:8}]};
+  const start=114685;
+  assert.equal(frameAt(p,start),frameAt(p,start+1));
+  const {player,nodes,ticks,advance,elements,messages,errors}=playerFixture(t,{
+    project:p,cursor:start+1,loopStart:start,loopEnd:229369,
+  });
+  await player.play();
+  assert.deepEqual(errors,[]);
+  assert.equal(ticks.at(-1),start+1);
+  advance(nodes[1].when+.25/rate);
+  assert.equal(ticks.at(-1),start);
+  await elements.loop.onclick();
+  assert.equal(messages.at(-1).startTick,start);
+  player.stop();
+});

@@ -1,31 +1,43 @@
 import {asRoll,rollTrack,MAX_TRACKS} from './project/roll.mjs';
 import {removeLane} from './project/timeline.mjs';
+import {barsThrough,clock} from './project/clock.mjs';
+import {timingEditor} from './timing-editor.mjs';
 import {timeline} from './timeline.mjs';
 import {clamp,color,noteName,geometry,drawRoll,timbre} from './piano-draw.mjs';
 
 export function pianoRoll({get,ui,commit,focus,seek,report}) {
   const canvas=get('piano'),mini=get('overview'),lanes=get('lanes');
   const mode=get('editor'),line=get('playline'),scroll=get('pan-time');
-  let raw,p,lane=0,bar=0,first=0,span=0,top=70,selected=new Set(),cursor=0,loop;
-  let grid,hit,drag,follow=-1,view='roll',ghosts=true;
+  let raw,p,map,lane=0,bar=0,first=0,span=0,top=70,selected=new Set(),cursor=0,loop;
+  let grid,hit,drag,loopBar,follow=-1,view='roll',ghosts=true;
   const track=()=>p.tracks[lane];
-  const end=()=>p.bars*4*p.ppq;
+  const end=()=>map.ticks;
   const current=()=>selected.values().next().value??-1;
   const control=()=>Number(get('expression').value);
   const division=()=>Number(get('resolution').value);
   const step=()=>Math.max(1,Math.round(p.ppq/(division()||4)));
-  const place=(t,snap=true)=>clamp(snap?ui.snap(clamp(Math.round(t),0,end()),p.ppq,division()):Math.round(t),0,end()-1);
+  function snapTick(tick) {
+    const at=clamp(Math.round(tick),0,end()),measure=map.barAt(at);
+    // The first cell in a new measure always starts on its downbeat, even
+    // if a prior pickup or a 7/8 bar ends between quarter-note grid lines.
+    const snapped=measure.start+ui.snap(at-measure.start,p.ppq,division());
+    return Math.abs(measure.end-at)<Math.abs(snapped-at)?measure.end:snapped;
+  }
+  const place=(t,snap=true)=>clamp(snap?snapTick(t):Math.round(t),0,end()-1);
   const tickAt=x=>first+(x-grid.left)*span/grid.width;
   const pitchAt=y=>clamp(grid.top-Math.floor((y-grid.ruler)/grid.row),0,127);
   const shown=()=>view!=='pattern';
-  const labels=timeline({get,state:()=>({project:p,cursor}),commit:value=>commit(value,lane),
+  const editor={get,state:()=>({project:p,cursor,map,ticks:end()}),commit:value=>commit(value,lane),
     jump(tick) {
       cursor=clamp(tick,0,end()-1);
       first=clamp(cursor-Math.floor(span/4),0,end()-span);
       seek(cursor);paint();
-    }});
+    }};
+  const timing=timingEditor(editor);
+  const labels=timeline({...editor,timing});
   function position() {
     const t=follow<0?cursor:follow;
+    timing.follow(t);
     labels.follow(t);
     line.hidden=!shown()||!grid||t<first||t>=first+span;
     if (!line.hidden) line.style.left=grid.x(t)+'px';
@@ -36,13 +48,14 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     first=clamp(first,0,end()-span);
     grid=geometry(canvas,top,first,span);
     labels.draw(project,grid);
-    hit=drawRoll(canvas,mini,ui,{grid,project,lane,selected,ghosts,division:division(),control:control(),loop,stacked:view==='tracks'});
+    hit=drawRoll(canvas,mini,ui,{grid,project,map,lane,selected,ghosts,division:division(),control:control(),loop,stacked:view==='tracks'});
     scroll.max=end()-span;
     scroll.value=first;
     scroll.disabled=end()===span;
     get('zoom-in').disabled=span<=p.ppq;
     get('zoom-out').disabled=span===end();
-    get('loop-window').setAttribute('aria-pressed',String(!!loop));
+    get('loop-window').setAttribute('aria-pressed',String(!!loop && loopBar===undefined));
+    get('loop-bar').setAttribute('aria-pressed',String(loopBar!==undefined));
     position();
   }
 
@@ -58,7 +71,7 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     const t=project.tracks[lane],n=t.events[current()];
     const count=selected.size;
     get('note-name').textContent=count>1?count+' notes':n?noteName(n.pitch):'Note';
-    get('ticks').textContent=p.ppq+' ticks / beat';
+    get('ticks').textContent=p.ppq+' ticks / quarter';
     for (const key of ['pitch','start','duration','velocity']) {
       const input=get('roll-'+key);
       if (!preserve||document.activeElement!==input) input.value=n?.[key]??'';
@@ -139,19 +152,19 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     refresh();
   }
   function followBar(b) {
-    const t=b*4*p.ppq;
+    const t=map.bars[b].start;
     if (t<first||t>=first+span) first=t;
   }
 
   function load(project,index,measure,{reset=false,restore=false,following=false}={}) {
     const changed=raw!==project,oldLane=lane,oldBar=bar;
     raw=project;
-    if (changed) {p=asRoll(project);drag=null;}
+    if (changed) {p=asRoll(project);map=clock(p);drag=null;}
     lane=index;bar=measure;
     if (reset||!span) {
       selected=new Set(track().events.length?[0]:[]);
       span=Math.min(end(),(canvas.clientWidth<480?4:16)*p.ppq);
-      first=cursor=0;loop=undefined;
+      first=cursor=0;loop=loopBar=undefined;
       center();
     } else {
       if (restore||lane!==oldLane) {
@@ -159,13 +172,19 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
         center();
       }
       if (restore||measure!==oldBar) {
-        if (!following) cursor=bar*4*p.ppq;
+        if (!following) cursor=map.bars[bar].start;
         followBar(bar);
+      }
+      if (loopBar!==undefined) {
+        const measure=map.bars[loopBar];
+        if (measure) loop=[measure.start,measure.end];
+        else loop=loopBar=undefined;
       }
       if (loop&&loop[1]>end()) loop=undefined;
       cursor=clamp(cursor,0,end()-1);
       if ([...selected].some(i=>!track().events[i])) selected.clear();
     }
+    if (!shown()) timing.follow(map.bars[bar].start);
     if (following&&shown()&&!changed&&oldLane===lane) {properties(p,true);paint();}
     else if (changed||oldLane!==lane||oldBar!==bar||reset||restore) refresh();
     else if (shown()) properties();
@@ -230,14 +249,19 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     event.currentTarget.setAttribute('aria-pressed',String(ghosts));paint();
   };
   scroll.oninput=()=>{first=Number(scroll.value);paint();};
-  get('loop-window').onclick=()=>{
-    if (loop) loop=undefined;
+  function repeat(oneBar) {
+    if (loop && (oneBar?loopBar===bar:loopBar===undefined)) loop=loopBar=undefined;
     else {
-      loop=[first,first+span];cursor=first;
+      loopBar=oneBar?bar:undefined;
+      const {start,end}=map.bars[bar];
+      loop=oneBar?[start,end]:[first,first+span];
+      cursor=loop[0];
       if (get('loop').getAttribute('aria-pressed')!=='true') get('loop').click();
     }
     seek(cursor);paint();
-  };
+  }
+  get('loop-window').onclick=()=>repeat(false);
+  get('loop-bar').onclick=()=>repeat(true);
   function scrubOverview(event) {
     const bounds=mini.getBoundingClientRect();
     const tick=Math.round((event.clientX-bounds.left)*end()/bounds.width);
@@ -295,8 +319,8 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     for (const i of selected) {low=Math.min(low,events[i].start);high=Math.max(high,events[i].start+events[i].duration);}
     const move=high-low;
     if (high+move>end()) {
-      if (high+move>256*p.ppq*4) return report(Error('The copy would exceed 256 bars.'));
-      next.bars=Math.ceil((high+move)/(p.ppq*4));
+      try {next.bars=barsThrough(next,high+move);}
+      catch (error) {report(error);return;}
     }
     for (const i of selected) {
       ids.add(events.length);
@@ -396,7 +420,7 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     if (Math.abs(x-d.x)<3&&Math.abs(y-d.y)<3&&!d.moved) return;
     d.moved=true;
     const diff=Math.round((x-d.x)*span/grid.width),original=track().events[d.index];
-    const snapped=n=>event.altKey?n:ui.snap(clamp(n,0,end()),p.ppq,division());
+    const snapped=n=>event.altKey?n:snapTick(n);
     if (d.part==='control') d.preview=pencil(x,y,d.control);
     else if (d.part==='draw') {
       const n=d.preview.tracks[lane].events[d.index];
@@ -445,7 +469,8 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
     else if (drag) return;
     else if (view==='tracks') {
       if (key==='ArrowLeft'||key==='ArrowRight'||key==='Home') {
-        cursor=key==='Home'?0:clamp((Math.floor(cursor/(p.ppq*4))+(key==='ArrowLeft'?-1:1))*p.ppq*4,0,end()-p.ppq*4);
+        const index=map.barAt(cursor).index+(key==='ArrowLeft'?-1:1);
+        cursor=key==='Home'?0:map.bars[clamp(index,0,p.bars-1)].start;
         first=cursor;seek(cursor);paint();
       } else if (key==='ArrowUp'||key==='ArrowDown') {
         const i=clamp(lane+(key==='ArrowUp'?-1:1),0,p.tracks.length-1);
@@ -484,7 +509,7 @@ export function pianoRoll({get,ui,commit,focus,seek,report}) {
       events.push({start:at,duration:Math.min(end()-at,step()),pitch,velocity});
       save(next,lane,new Set([events.length-1]));
       cursor=Math.min(end()-1,at+step());
-      focus(lane,Math.floor(cursor/(p.ppq*4)));
+      focus(lane,map.barAt(cursor).index);
       center();paint();
       return true;
     },

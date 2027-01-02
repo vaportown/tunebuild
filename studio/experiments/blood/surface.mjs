@@ -43,7 +43,7 @@ export async function attach(bytes,imports,{surface,initial,ready,update}) {
   function load(project,lane,step) {
     const a=new Int32Array(e.memory.buffer,ptr,words);
     a.set([lane,step,0,0]);
-    project.tracks.forEach((t,i)=>a.set([instruments.indexOf(t.instrument),+t.muted,
+    project.tracks.forEach((t,i)=>a.set([t.instrument==='felt'?0:instruments.indexOf(t.instrument),+t.muted,
       t.level,t.transpose,t.color,t.motion,...t.notes],4+i*22));
     if (!e.studio_load(id,ptr,words)) throw Error('The grid rejected the project.');
     revision=0;
