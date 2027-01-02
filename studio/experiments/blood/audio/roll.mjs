@@ -4,7 +4,7 @@ import {feltNote} from './felt.mjs';
 import {patches,renderNote} from 'vapor-music/audio';
 import {clock} from '../project/clock.mjs';
 import {BEND} from '../project/roll.mjs';
-import {effectivePatch} from '../project/texel.mjs';
+import {trackSound} from './texel.mjs';
 import {frameAt,rate,rollSpan} from './timing.mjs';
 
 // GM percussion 35..81. Related drums share the closest sound in k909.
@@ -52,8 +52,11 @@ function performance(frame,ticks,track,soloEvent) {
     return lo<sustain.length && sustain[lo][0]<=tick?sustain[lo][1]:tick;
   }
   let change=0;
-  const notes=[];
+  const notes=[],repeats=track.bank?.format==='TXI1'?new Uint32Array(128):null;
   for (const [id,event] of track.events.entries()) {
+    const key=Math.min(127,Math.max(0,event.pitch+track.transpose));
+    const repeat=repeats?.[key];
+    if (repeats) repeats[key]++;
     if (soloEvent>=0 && id!==soloEvent) continue;
     const at=frame(event.start);
     while (curve[change+1]?.at<=at) change++;
@@ -61,8 +64,7 @@ function performance(frame,ticks,track,soloEvent) {
     const phase=point.phase+(at-point.at)*point.ratio;
     const keyUp=event.start+event.duration;
     const end=frame(track.instrument==='kit'?keyUp:release(keyUp));
-    const key=Math.min(127,Math.max(0,event.pitch+track.transpose));
-    notes.push({id,key,at,end:Math.max(at+1,end),velocity:event.velocity,shift:point.shift,phase,change});
+    notes.push({id,key,repeat,at,end:Math.max(at+1,end),velocity:event.velocity,shift:point.shift,phase,change});
   }
   return {notes,curve,changes:controls.map(c=>({...c,at:frame(c.tick)}))};
 }
@@ -171,14 +173,10 @@ function webVoice(track,notes,curve,cache) {
 }
 
 function texelVoice(track,notes,changes,texel,from) {
-  if (!texel?.createEngine) throw Error('Load the Texel engine to play this track.');
-  const patch=effectivePatch(track,{texel});
-  if (patch.mode==='texture') patch.tune=Math.min(1,Math.max(0,patch.tune+track.transpose/48));
+  const {create,hit,tail}=trackSound(track,texel);
   const timeline=[];
   // Texel can stretch a hit by 4x and release a key for up to 15.36 s.
   // Key-up alone doesn't stop a hit. Preserve each reachable attack time.
-  const tail=Math.ceil(rate*(2+.24*2**(12*(patch.release??.5)-6)));
-  const hit=patch.mode==='hit'?Math.ceil(rate*4*patch.duration):0;
   for (const note of notes) {
     if (Math.max(note.end,note.at+hit)+tail<=from) continue;
     timeline.push({at:note.at,order:2,note},{at:note.end,order:0,note});
@@ -199,7 +197,7 @@ function texelVoice(track,notes,changes,texel,from) {
       at=stop;
       const {note,controller,value}=event;
       if (event.order===0) engine.off(note.key,note.id);
-      else if (event.order===2) engine.on(note.key,note.velocity/127,note.id);
+      else if (event.order===2) engine.on(note.key,note.velocity/127,note.id,note.repeat);
       else if (controller===1) engine.wheel?.(value/127);
       else if (controller===BEND) engine.bend?.(bend(value));
       else {engine.bend?.(0);engine.wheel?.(0);}
@@ -209,7 +207,7 @@ function texelVoice(track,notes,changes,texel,from) {
   return (start,end,left,right)=>{
     if (!engine) {
       if (next===timeline.length || firstAttack>=end) return false;
-      engine=texel.createEngine(patch,rate);
+      engine=create();
       // Advance the original envelopes and oscillator phase in fixed-size
       // chunks. A sustained voice can start hundreds of bars before a seek.
       if (firstAttack<start) {

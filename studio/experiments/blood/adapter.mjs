@@ -1,6 +1,7 @@
 import texel from 'studio-texel';
 import {createProject,history,readProject,serializeProject,validateProject,encodeMidi} from './project/index.mjs';
-import {applyFactory,applyPatch,readPatch,decodePatch,effectivePatch,patchProject} from './project/texel.mjs';
+import {applyFactory,applyPatch,readPatch,decodePatch,patchProject} from './project/texel.mjs';
+import {connectInstrument,trackPreset} from './instrument.mjs';
 import {changeTempo,clock,editableBpm} from './project/clock.mjs';
 import {barCount,STEPS} from './project/arrangement.mjs';
 import {pattern,writePattern,editPattern,stepSelection,stepGate} from './pattern.mjs';
@@ -18,7 +19,8 @@ const get=id=>document.getElementById(id);
 const surface=get('surface'),bank=get('bank'),choice=get('instrument-choice');
 const options={texel},revisions=history(asRoll(createProject(options)),options);
 let project=revisions.current,lane=0,step=0,bar=0,ui,roll,player,reading,typing,arrangement;
-let saved=serializeProject(project,options),gesture=false,download;
+let saved=serializeProject(project,options),gesture=false,download,builder;
+const building=()=>!!document.querySelector('texel-maker')?.shadowRoot?.querySelector('dialog[open]');
 const native=window.webkit?.messageHandlers;
 const encode=()=>serializeProject(project,options);
 const selection=()=>({project,lane,bar,step:bar*STEPS+step});
@@ -53,13 +55,15 @@ function refresh(flags) {
   get('patches').hidden=!synth;
   if (synth) {
     const custom=bank.querySelector('option[value="custom"]');
-    if (track.patch) {
+    const sound=track.bank??track.patch;
+    if (sound) {
       const option=custom??new Option('','custom');
-      option.textContent=track.patch.name;
+      option.textContent=sound.name;
       option.disabled=true;
       if (!custom) bank.add(option);
     } else custom?.remove();
-    bank.value=track.patch?'custom':String(track.preset);
+    bank.value=sound?'custom':String(track.preset);
+    get('preset').textContent=track.bank?'Save instrument':'Save patch';
   }
   if (typing!=='title') get('title').value=project.title;
   if (typing!=='bpm') get('bpm').value=startingBpm();
@@ -104,6 +108,7 @@ function change(next,{open=false,field,group,at=bar,trackIndex=lane,imported=fal
   report();
   download=undefined;
   if (open) {
+    builder?.close();
     project=revisions.reset(value);
     bar=lane=step=0;
     saved=imported?null:json;
@@ -256,6 +261,7 @@ function bindField(key) {
 }
 
 function shortcut(event) {
+  if (building()) return;
   if (event.isComposing || event.altKey || event.defaultPrevented) return;
   const key=event.key.toLowerCase();
   const command=event.metaKey || event.ctrlKey;
@@ -310,9 +316,9 @@ function importSource() {
       const value=event.data.base64;
       if (kind==='midi') ok=applyMidi(importBase64(value,options));
       else {
-        if (typeof value!=='string' || value.length>Math.ceil(1024*1024/3)*4)
-          throw Error('Choose a Texel patch up to 1 MiB.');
-        const patch=decodePatch(Uint8Array.from(atob(value),c=>c.charCodeAt(0)),options);
+        if (typeof value!=='string' || value.length>Math.ceil(2*1024*1024/3)*4)
+          throw Error('Choose a Texel instrument up to 2 MiB.');
+        const patch=decodePatch(Uint8Array.from(atob(value),c=>c.charCodeAt(0)),{...options,jsonOnly:true});
         change(patchProject(patch,options),{transfer:true});
         showMidi('Texel patch on track 1. Press Audition to hear it or Play to hear the pattern.');
         ok=true;
@@ -325,6 +331,7 @@ function importSource() {
 }
 
 function noteOn(note,velocity,channel) {
+  if (building()) return false;
   if (![note,velocity,channel].every(Number.isInteger) || note<0 || note>127 ||
       velocity<1 || velocity>127 || channel<0 || channel>15) return false;
   if (roll.shown()) return roll.record(note,velocity);
@@ -350,6 +357,7 @@ const commands=new Map(Object.entries({
 
 function command(name) {
   if (name==='stop') {player.stop();return true;}
+  if (building()) return false;
   const id=commands.get(name);
   if (!id || get(id).disabled) return false;
   document.activeElement?.blur();
@@ -378,6 +386,7 @@ function ready(panel) {
     try {change(next,{at});} catch (error) {report(error);}
   }});
   if (texel) {
+    builder=connectInstrument({texel,get,selection:playback,change,stop:()=>{reading?.abort();player.stop();},report,save});
     choice.add(new Option('Texel','texel'));
     // Read the catalog without compiling every factory sound on launch.
     let group;
@@ -393,7 +402,7 @@ function ready(panel) {
   choice.onchange=()=>edit((p,t)=>{
     delete t.channel;delete t.program;
     if (choice.value==='texel') p.tracks[lane]=applyFactory(t,t.preset,options);
-    else {t.instrument=choice.value;delete t.patch;delete t.hold;}
+    else {t.instrument=choice.value;delete t.patch;delete t.bank;delete t.hold;}
   });
   bank.onchange=()=>edit((p,t)=>{p.tracks[lane]=applyFactory(t,Number(bank.value),options);});
   bindField('title');
@@ -430,7 +439,16 @@ function ready(panel) {
     refresh();
   };
   get('midi').onclick=async()=>{try {await save('mid',encodeMidi(project));} catch (error) {report(error);}};
-  get('preset').onclick=()=>save('vstpreset',texel.vstPreset(effectivePatch(selected(),options))).catch(report);
+  get('preset').onclick=async()=>{
+    const button=get('preset'),copy=project,target=lane;
+    button.disabled=true;
+    try {
+      const bytes=await trackPreset(selected(),texel);
+      if (copy!==project || lane!==target) throw Error('The track changed. Save the instrument again.');
+      await save('vstpreset',bytes);
+    } catch (error) {report(error);}
+    finally {button.disabled=false;}
+  };
   window.tuneStudio=Object.freeze({
     snapshot:()=>structuredClone(project),
     dirty,command,noteOn,

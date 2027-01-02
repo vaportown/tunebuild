@@ -21,7 +21,11 @@ Choose **Steps** for a 16-step pattern. The grid shows the first supported attac
 
 Drop a MIDI file on the roll or choose **Import MIDI**. Studio opens format 0 or 1 files up to 2 MiB with tempo changes from 20 to 400 bpm and meter changes. The piano roll keeps overlapping notes, timing, lengths, velocities, and controllers. Save a project for exact note pairings when notes on the same key overlap. Keep the original for aftertouch. See [MIDI conversion](project/README.md#midi-conversion) for limits.
 
-On a Texel track, choose **Load patch** to open a `.texel.json`, `.txl`, or `.vstpreset` file up to 1 MiB. The project keeps your patch with the arrangement. **Save patch** exports a VST3 preset separately from MIDI.
+Select a track with notes and choose **Build instrument**. Try a movement preset, or map up to six WAV files by key and velocity. Compare a fitted sound, a sample, and a fitted sound with its recorded attack. The audio stays on your device.
+
+Choose **Hear in track** for a level-matched comparison with the current sound. Studio plays the selected loop or starts at the bar in view, for up to 12 seconds. **Use on track** keeps the notes and replaces the sound. Undo restores the previous sound.
+
+On a Texel track, **Load patch** opens a `.texel.json`, `.txl`, or `.vstpreset` file. **Save instrument** or **Save patch** exports a VST3 preset separately from MIDI. Instruments require Texel 0.4 or later. A [project](project/README.md) includes the editable sounds and has a 2 MiB limit.
 
 ## Rebuild the editor
 

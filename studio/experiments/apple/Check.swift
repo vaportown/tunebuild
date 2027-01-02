@@ -44,6 +44,8 @@ struct Check {
         let oversized = Data("VST3".utf8) + Data(repeating: 0, count: 1024 * 1024 - 3)
         let patch = ["name": "Test.vstpreset", "base64": oversized.base64EncodedString()]
         try expect((try? Export(patch)) == nil, "Oversized patch")
+        let badFile = ["name": "Test.texel.json", "base64": Data(#"{"version":1}"#.utf8).base64EncodedString()]
+        try expect((try? Export(badFile)) == nil, "A project cannot be saved as a Texel instrument")
     }
 
     static func checkDownloads(_ editor: Editor) async throws {
@@ -114,7 +116,7 @@ struct Check {
         try expect(extensions == (exported as? Bool == true ? ["mid", "wav", "vstpreset"] : ["mid", "wav"]),
                    "Studio exports")
         if exported as? Bool == true {
-            guard let preset else { throw Failure.failed("Missing Texel preset") }
+            guard let legacy = preset else { throw Failure.failed("Missing Texel preset") }
             let imported = try await editor.view.callAsyncJavaScript("""
                 const input=document.getElementById('patch-file');
                 async function load(name,data,type) {
@@ -138,8 +140,46 @@ struct Check {
                 patch.name='Studio JSON test';
                 const result=await load('Test.texel.json',JSON.stringify(patch),'application/json');
                 return result?.name===patch.name;
-                """, arguments: ["base64": preset.base64EncodedString()], contentWorld: .page)
+                """, arguments: ["base64": legacy.base64EncodedString()], contentWorld: .page)
             try expect(imported as? Bool == true, "Texel JSON patch import")
+            let mapped = try await editor.view.callAsyncJavaScript("""
+                const get=id=>document.getElementById(id);
+                await get('build-instrument').onclick();
+                const maker=document.querySelector('texel-maker').shadowRoot;
+                const field=id=>maker.getElementById(id);
+                const ready=async()=>{
+                    const end=Date.now()+20000;
+                    while (!field('cancel').hidden && Date.now()<end)
+                        await new Promise(resolve=>setTimeout(resolve,30));
+                    if (field('notice').hasAttribute('data-error') || field('apply').disabled)
+                        throw Error(field('notice').textContent || 'Instrument unavailable');
+                };
+                await ready();
+                field('mode').value='grains';
+                field('mode').dispatchEvent(new Event('change'));
+                await ready();
+                field('output').value='json';
+                await field('save').onclick();
+                await ready();
+                await field('mix').onclick();
+                await ready();
+                if (field('players').childElementCount!==2) return false;
+                field('apply').click();
+                if (tuneStudio.snapshot().tracks[0].bank?.mode!=='grains') return false;
+                await get('preset').onclick();
+                if (get('error').textContent) throw Error(get('error').textContent);
+                get('undo').click();
+                return tuneStudio.snapshot().tracks[0].patch?.name==='Studio JSON test';
+                """, contentWorld: .page)
+            try expect(mapped as? Bool == true && names.suffix(2).first?.hasSuffix(".texel.json") == true &&
+                       names.last?.hasSuffix(".vstpreset") == true, "Texel builder, comparison, and undo")
+            guard let large = names.last, let data = preset, data.count > 1024 * 1024 else {
+                throw Failure.failed("Missing full instrument")
+            }
+            var damaged = data
+            damaged[52] ^= 1
+            let invalid = ["name": large, "base64": damaged.base64EncodedString()]
+            try expect((try? Export(invalid)) == nil, "Rejected a damaged instrument length")
         }
         try await editor.newProject()
     }
@@ -371,6 +411,8 @@ struct Check {
             try expect(TuneDocument.acceptsPatch(directory.appending(path: "Sample.\(ext)")), "Texel patch filter")
         }
         try expect(!TuneDocument.acceptsPatch(url), "Studio project passed the Texel filter")
+        try expect(TuneDocument.acceptsSound(directory.appending(path: "Note.WAV")), "WAV input")
+        try expect(!TuneDocument.acceptsSound(url), "Studio project passed the sound filter")
         let controller = NSDocumentController.shared
         let type = "public.json"
         try expect(controller.defaultType == type, "Default document type")

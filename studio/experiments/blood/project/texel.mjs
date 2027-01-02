@@ -1,32 +1,57 @@
-import {createProject,TEXEL_COUNT,validateTexelPatch,validateTrack} from './index.mjs';
+import {createProject,TEXEL_COUNT,validateTexelPatch,validateTexelBank,validateTrack} from './index.mjs';
 import {STEPS,withBars} from './arrangement.mjs';
+import {asRoll} from './roll.mjs';
 
-// Texel's public VST3 reader permits host metadata up to a 1 MiB file.
-// A filename is a hint only. The decoder checks the state or preset header.
+const MiB=1024*1024;
+const header=bytes=>String.fromCharCode(...bytes.subarray(0,4));
+const presetControls=Symbol('preset controls');
+const isBank=value=>value?.format==='TXI1'||value?.format==='TXM1';
+
+// Preflight large containers before reading them. Only the validated,
+// editable model and controls enter project history, never the compiled PCM.
 export async function readPatch(file,{texel=null,signal}={}) {
   signal?.throwIfAborted();
   if (!texel?.decodePatch || !texel?.readPreset)
     throw new Error('Open the patch in a build with Texel.');
   const size=file?.size;
-  if (!Number.isInteger(size) || size<4 || size>1024*1024)
-    throw new RangeError('Choose a Texel patch or preset up to 1 MiB.');
+  if (!Number.isInteger(size) || size<4 || size>23*MiB || (size>MiB && !file.slice))
+    throw new RangeError('Choose a Texel instrument up to 2 MiB or a VST3 preset up to 23 MiB.');
+  if (size>MiB) {
+    const mark=header(new Uint8Array(await file.slice(0,4).arrayBuffer()));
+    signal?.throwIfAborted();
+    if (mark!=='VST3' && (size>2*MiB || !/^\s*\{/.test(mark)))
+      throw new RangeError('Choose a Texel instrument or VST3 preset.');
+  }
   const bytes=new Uint8Array(await file.arrayBuffer());
   signal?.throwIfAborted();
   if (bytes.length!==size) throw new TypeError('Incomplete Texel file.');
   return decodePatch(bytes,{texel});
 }
 
-export function decodePatch(bytes,{texel}={}) {
-  if (!texel || !(bytes instanceof Uint8Array) || bytes.length<4 || bytes.length>1024*1024)
-    throw new TypeError('Choose a Texel patch or preset up to 1 MiB.');
-  switch (String.fromCharCode(...bytes.subarray(0,4))) {
+export function decodePatch(bytes,{texel,jsonOnly=false}={}) {
+  if (!texel || !(bytes instanceof Uint8Array) || bytes.length<4 || bytes.length>23*MiB)
+    throw new TypeError('Choose a Texel patch or instrument.');
+  const mark=header(bytes);
+  if (jsonOnly && ['TXL1','TXL2','VST3'].includes(mark)) throw Error('Send a Texel JSON file.');
+  if (mark!=='VST3' && bytes.length>2*MiB) throw Error('Use a Texel file up to 2 MiB.');
+  switch (mark) {
     case 'TXL1':
     case 'TXL2': return validateTexelPatch(texel.decodePatch(bytes),{texel});
-    case 'VST3': return validateTexelPatch(texel.readPreset(bytes),{texel});
+    case 'VST3': {
+      if (!texel.isPerformancePreset?.(bytes)) return validateTexelPatch(texel.readPreset(bytes),{texel});
+      const {program,controls}=texel.readPerformanceProgram(bytes);
+      const file=validateTexelBank(program,{texel});
+      // Carry host controls only to the two track sliders. Never accept
+      // these as extra JSON fields from a file or a browser message.
+      Object.defineProperty(file,presetControls,{value:controls});
+      return file;
+    }
     default: {
       let parsed;
       try {parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
       catch {throw new TypeError('Choose a Texel JSON patch, component, or VST3 preset.');}
+      if (isBank(parsed)) return validateTexelBank(parsed,{texel});
+      if (bytes.length>MiB) throw Error('Choose a Texel patch up to 1 MiB.');
       return validateTexelPatch(parsed,{texel});
     }
   }
@@ -41,6 +66,12 @@ function select(track,patch) {
 
 export function applyPatch(track,patch,{texel=null}={}) {
   const next=validateTrack(track,{texel});
+  if (isBank(patch)) {
+    delete next.patch;
+    next.bank=validateTexelBank(patch,{texel});
+    return select(next,patch[presetControls]??{color:.5,motion:.5});
+  }
+  delete next.bank;
   next.patch=validateTexelPatch(patch,{texel});
   return select(next,next.patch);
 }
@@ -52,6 +83,7 @@ export function applyFactory(track,index,{texel=null}={}) {
   const patch=validateTexelPatch(texel?.presets?.[index],{texel});
   next.preset=index;
   delete next.patch;
+  delete next.bank;
   return select(next,patch);
 }
 
@@ -66,6 +98,18 @@ export function passSeconds(patch,pitch) {
 export function patchProject(input,options) {
   const project=createProject(options);
   const lane=applyPatch(project.tracks[0],input,options),patch=lane.patch;
+  if (lane.bank) {
+    const file=lane.bank,moving=file.format==='TXM1';
+    const keys=moving?[]:[...new Set(file.takes.filter(t=>t.technique===file.technique).map(t=>t.key))].sort((a,b)=>a-b);
+    const pitch=moving?file.root:keys[Math.floor((keys.length-1)/2)];
+    const gate=moving?file.points.at(-1)[0]:file.kind==='kit'?.25:file.sustain?3:1.25;
+    const bars=Math.ceil((gate+(moving?1.6:1.25))*project.bpm/240);
+    project.tracks[0]=lane;
+    for (const track of project.tracks) track.notes.push(...Array((bars-1)*STEPS).fill(-1));
+    const roll=asRoll(withBars(project,bars));
+    roll.tracks[0].events=[{pitch,start:0,duration:Math.round(gate*roll.ppq*project.bpm/60),velocity:106}];
+    return roll;
+  }
   const target=Math.round(patch.root);
   lane.notes[0]=Math.max(36,Math.min(84,target));
   // Studio applies texture transpose to Tune. Moving its trigger onto
@@ -82,6 +126,7 @@ export function patchProject(input,options) {
 export function effectivePatch(track,{texel=null}={}) {
   const lane=validateTrack(track,{texel});
   if (lane.instrument!=='texel') throw new TypeError('Select a Texel track to export a preset.');
+  if (lane.bank) return lane.bank;
   const patch=lane.patch??texel.presets?.[lane.preset];
   // The sliders show whole percentages. Keep the original float for each
   // untouched control, including when the slider returns to its initial value.

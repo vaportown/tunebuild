@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MIT
 
+// Mirror dsp::protect after summing the voices and any stolen-note tails.
+export function protect(channel) {
+  for (let i = 0; i < channel.length; i++) {
+    const x = channel[i]
+    if (x < -.8 || x > .8) channel[i] = Math.sign(x) * (1 - .04 / (Math.abs(x) - .6))
+  }
+}
+
 // Validate before posting to an AudioWorklet as well as at the synchronous
 // API. Malformed events must never stop the audio rendering thread.
 export function expression(send) {

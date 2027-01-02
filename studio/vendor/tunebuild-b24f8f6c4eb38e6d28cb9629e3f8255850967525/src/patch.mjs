@@ -108,7 +108,7 @@ const crcTable = Uint32Array.from({length: 256}, (_, c) => {
   for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
   return c
 })
-function crc32(bytes) {
+export function crc32(bytes) {
   let crc = -1
   for (let i = 0; i < bytes.length-4; ++i) crc = crcTable[(crc ^ bytes[i]) & 255] ^ (crc >>> 8)
   return ~crc >>> 0
@@ -166,7 +166,11 @@ export function decodePatch(bytes) {
 }
 
 export function vstPreset(patch) {
-  const state = encodePatch(patch), table = 48 + state.length
+  return wrapState(encodePatch(patch))
+}
+
+export function wrapState(state) {
+  const table = 48 + state.length
   const bytes = new Uint8Array(table + 28), data = view(bytes)
   write(bytes, 0, 'VST3')
   data.setUint32(4, 1, true)
@@ -182,7 +186,11 @@ export function vstPreset(patch) {
 }
 
 export function readPreset(bytes) {
-  check(bytes instanceof Uint8Array && bytes.length >= 76 && bytes.length <= 1048576, 'preset size')
+  return decodePatch(unwrapState(bytes,1048576))
+}
+
+export function unwrapState(bytes,limit) {
+  check(bytes instanceof Uint8Array && bytes.length >= 76 && bytes.length <= limit, 'preset size')
   const data = view(bytes)
   check(ascii(bytes, 0, 4) === 'VST3' && data.getUint32(4, true) === 1 &&
     ascii(bytes, 8, 32).toUpperCase() === classId, 'preset header')
@@ -200,5 +208,6 @@ export function readPreset(bytes) {
       component = bytes.subarray(start, start + size)
     }
   }
-  return decodePatch(component)
+  check(component,'missing state')
+  return component
 }

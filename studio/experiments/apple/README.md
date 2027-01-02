@@ -26,7 +26,7 @@ The online view accepts top-level navigation to the composer, Clone, and Account
 
 Choose **Play** to start audio. Connect a keyboard before selecting **MIDI in**. One armed window accepts MIDI note starts from the connected inputs. The piano roll records the attack velocity and advances the cursor one grid interval. Use the note edge to set the release. To connect a new source, toggle input off and on.
 
-In a build with Texel, select **Texel** on a track and choose **Load patch**. Open a `.texel.json` download from Texel, a `.txl`, `.txl1`, or `.txl2` component, or a `.vstpreset` up to 1 MiB. The Mac picker requires the full `.texel.json` suffix for JSON patches. Choose **Save patch** to export a VST3 preset.
+In a build with Texel, use **Build instrument** to compare sounds on the selected track. Choose **Use on track** to keep the edit. On a Texel track, **Load patch** opens a `.texel.json` download, a `.txl`, `.txl1`, or `.txl2` component, or a `.vstpreset`. The Mac picker requires the full `.texel.json` suffix. Choose **Save patch** or **Save instrument** to export a VST3 preset.
 
 | Mac and iOS keyboard shortcuts | Action |
 | --- | --- |
@@ -46,7 +46,7 @@ If the file has changed on disk, save to another location to keep both versions.
 
 Studio keeps a local draft for each edited document in Application Support. The app writes after a 120 ms pause in editing and requests a checkpoint when a window loses application focus. A crash can lose the most recent edits. WebKit restarts reload the last captured project. On relaunch, the Mac app opens recovered drafts in separate unsaved windows. Each iOS scene checks for its draft and can recover a draft left by a discarded scene. Recovered files have no permission to overwrite the original. Choose a location when saving.
 
-Each document or scene owns a nonpersistent WebKit view. The app loads the embedded HTML without granting access to a directory. A separate WebKit content world routes document commands. The host reads [projects](../blood/project/README.md) up to 2 MiB and MIDI files up to 2 MiB. Exports use native pickers. Studio streams WAV files up to 180,633,644 bytes through a private temporary file in chunks of at most 256 KiB. The app also accepts MIDI exports up to 16 MiB and Texel VST3 presets up to 1 MiB.
+Each document or scene owns a nonpersistent WebKit view. The app loads the embedded HTML without granting access to a directory. A separate WebKit content world routes document commands. The host reads [projects](../blood/project/README.md) up to 2 MiB and MIDI files up to 2 MiB. Exports use native pickers. Studio streams WAV files up to 180,633,644 bytes through a private temporary file in chunks of at most 256 KiB. The app also accepts MIDI exports up to 16 MiB, Texel patches up to 1 MiB, and Texel instruments up to 2 MiB. A VST3 preset with a TXP1 component can carry up to 22 MiB of program and playback data.
 
 ## Check both hosts
 

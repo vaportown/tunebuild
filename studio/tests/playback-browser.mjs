@@ -26,3 +26,21 @@ export async function launchPlayback(engine,{disableGPU=false,userGesture=false}
   console.log(path,browser.version());
   return browser;
 }
+
+// Read samples after the instrument and before a silent output gain.
+export function meterInstrument() {
+  const meters=[],connect=AudioNode.prototype.connect;
+  window.testPlayback=()=>meters.some(m=>m());
+  AudioNode.prototype.connect=function(to,...args) {
+    if (to!==this.context.destination) return connect.call(this,to,...args);
+    const meter=this.context.createAnalyser(),mute=this.context.createGain();
+    mute.gain.value=0;
+    connect.call(this,meter);connect.call(meter,mute);connect.call(mute,to);
+    const data=new Float32Array(meter.fftSize);
+    if (this instanceof AudioWorkletNode) meters.push(()=>{
+      meter.getFloatTimeDomainData(data);
+      return data.some(x=>Math.abs(x)>.0001);
+    });
+    return to;
+  };
+}

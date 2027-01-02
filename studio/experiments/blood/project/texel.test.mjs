@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
-import {createProject,history,parseProject,serializeProject} from './index.mjs';
+import {createProject,encodeMidi,history,parseProject,serializeProject,validateProject} from './index.mjs';
 import {asRoll} from './roll.mjs';
-import {applyFactory,applyPatch,effectivePatch,patchProject,readPatch} from './texel.mjs';
+import {applyFactory,applyPatch,decodePatch,effectivePatch,patchProject,readPatch} from './texel.mjs';
 
 const lane=()=>({...createProject().tracks[0],level:35,transpose:-7,muted:true});
 
@@ -35,6 +35,73 @@ if (texelModule) {
   const options={texel};
   const custom=()=>texel.validatePatch({...texel.presets[0],name:'Studio control',
     color:.183,motion:.747,level:.625,tune:.25});
+
+  const take=key=>({key,sampleRate:24000,
+    channels:[Float32Array.from({length:30000},(_,i)=>.22*Math.sin(i*key/640)*Math.exp(-i/16800))]});
+
+  test('instruments keep the roll, mixer, and MIDI while replacing a patch or a factory choice',async()=>{
+    const keys=texel.fitInstrument([53,57,59].map(take),{method:'sample',sustain:true});
+    for (const file of [keys,texel.movementExample(4),texel.movementExample(8)]) {
+      const data=new Blob([JSON.stringify(file)]);
+      const bank=await readPatch(data,options);
+      const fresh=patchProject(bank,options);
+      const event=fresh.tracks[0].events[0];
+      assert.equal(event.pitch,file===keys?57:file.root);
+      assert.ok(event.duration>0 && event.duration<fresh.bars*fresh.ppq*4);
+      const start=asRoll(createProject(options)),track=start.tracks[0];
+      track.controls=[{tick:1,controller:1,value:112}];
+      track.transpose=-5;
+      start.tracks[0]=applyPatch(track,custom(),options);
+      const stack=history(start,options);
+      const edit=stack.current;
+      edit.tracks[0]=applyPatch(edit.tracks[0],bank,options);
+      const saved=stack.push(edit),lane=saved.tracks[0];
+      assert.deepEqual(lane,{...track,instrument:'texel',bank:file});
+      assert.deepEqual(encodeMidi(saved),encodeMidi(start));
+      assert.deepEqual(parseProject(serializeProject(saved,options),options),saved);
+      assert.deepEqual(stack.undo(),start);
+      assert.deepEqual(stack.redo(),saved);
+      assert.equal(Object.hasOwn(applyFactory(lane,2,options),'bank'),false);
+      assert.equal(Object.hasOwn(applyPatch(lane,custom(),options),'bank'),false);
+      for (const change of [{patch:custom()},{instrument:'bass'},{bank:{...file,format:'TXI9'}}]) {
+        const bad=stack.current;
+        Object.assign(bad.tracks[0],change);
+        assert.throws(()=>stack.push(bad));
+        assert.deepEqual(stack.current,saved);
+      }
+    }
+  });
+
+  test('a VST3 carries the editable program and two host controls, outside the JSON bridge',async()=>{
+    const controls={color:.18,motion:.91};
+    for (const file of [texel.fitInstrument([take(60)],{method:'sample'}),texel.movementExample(10)]) {
+      const data=texel.performancePreset(file,controls);
+      assert.throws(()=>decodePatch(data,{...options,jsonOnly:true}),/JSON/);
+      const loaded=await readPatch(new Blob([data]),options);
+      const project=patchProject(loaded,options),lane=project.tracks[0];
+      assert.deepEqual(lane.bank,file);
+      assert.deepEqual([lane.color,lane.motion],[18,91]);
+      assert.deepEqual(parseProject(serializeProject(project,options),options),project);
+      assert.throws(()=>decodePatch(data.slice(0,-1),options));
+      assert.throws(()=>applyPatch(lane,{...file,controls},options));
+    }
+  });
+
+  test('large instruments preflight file type, length, interruption, and the complete project budget',async()=>{
+    const bank=texel.fitInstrument([52,54,56,57,59,60].map(take),{method:'sample'});
+    const large=new Blob([JSON.stringify(bank)]);
+    assert.ok(large.size>1024*1024 && large.size<2097152);
+    assert.deepEqual(await readPatch(large,options),bank);
+    const ctrl=new AbortController();
+    const pending=readPatch(large,{...options,signal:ctrl.signal});
+    ctrl.abort();
+    await assert.rejects(pending,{name:'AbortError'});
+    for (const [size,mark] of [[24*1024*1024,'VST3'],[2097153,'{   '],[1500000,'TXL1']])
+      await assert.rejects(readPatch({size,slice:()=>new Blob([mark]),arrayBuffer:assert.fail},options),RangeError);
+    const project=createProject(options);
+    project.tracks=project.tracks.map(t=>applyPatch(t,bank,options));
+    assert.throws(()=>validateProject(project,options),/2 MiB/);
+  });
 
   test('v3 keeps a held Texel pass and MIDI event data through factory and patch changes',()=>{
     const project=asRoll(patchProject({...texel.presets[53],mode:'note',root:29,time:1,duration:30},options));

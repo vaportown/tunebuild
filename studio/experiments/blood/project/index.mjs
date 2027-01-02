@@ -44,6 +44,15 @@ export function validateTexelPatch(input,{texel=null}={}) {
   return patch;
 }
 
+export function validateTexelBank(input,{texel=null}={}) {
+  const read=input?.format==='TXM1'?texel?.validateMovement:
+    input?.format==='TXI1'?texel?.validateInstrument:null;
+  if (!read) throw Error('Choose a playable instrument in a build with Texel 0.4.');
+  const file=read(input);
+  label(file.name,'instrument name');
+  return file;
+}
+
 function readRoll(input,track,roll) {
   const {events,controls}=input;
   const hasControls=Object.hasOwn(input,'controls');
@@ -76,9 +85,11 @@ function readRoll(input,track,roll) {
 
 function lane(input,texel,midi,bars,roll) {
   const hasPatch=input!=null && Object.hasOwn(input,'patch');
+  const hasBank=input!=null && Object.hasOwn(input,'bank');
   const hasHold=input!=null && Object.hasOwn(input,'hold');
   const keys=roll?[...rollKeys,...identityKeys.filter(k=>input!=null && Object.hasOwn(input,k))]:[...laneKeys];
   if (hasPatch) keys.push('patch');
+  if (hasBank) keys.push('bank');
   if (hasHold) keys.push('hold');
   record(input,keys,'track');
   const {instrument,notes,muted}=input;
@@ -100,6 +111,7 @@ function lane(input,texel,midi,bars,roll) {
     color:integer(input.color,0,100,'color'),
     motion:integer(input.motion,0,100,'motion')});
   check(!hasPatch || instrument==='texel','patch assignment');
+  check(!hasBank || (instrument==='texel' && !hasPatch),'instrument assignment');
   if (hasHold) {
     check(instrument==='texel' && typeof input.hold==='boolean','note hold');
     track.hold=input.hold;
@@ -109,6 +121,7 @@ function lane(input,texel,midi,bars,roll) {
   if (!midi && instrument==='texel') {
     if (!available(texel)) throw new Error('Open this project in a build with Texel.');
     if (hasPatch) track.patch=validateTexelPatch(input.patch,{texel});
+    else if (hasBank) track.bank=validateTexelBank(input.bank,{texel});
     else if (texel.presets && track.preset>=texel.presets.length)
       throw new Error('Open this project in a build with the selected Texel preset.');
   }
@@ -157,7 +170,7 @@ export function createProject({texel=null}={}) {
 
 export function validateProject(input,{texel=null}={}) {
   const value=document(input,texel,false);
-  if (value.version===3) checkedJSON(value);
+  if (value.version===3 || value.tracks.some(t=>t.bank)) checkedJSON(value);
   return value;
 }
 
