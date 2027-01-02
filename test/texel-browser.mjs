@@ -77,6 +77,46 @@ export async function checkTexel(page, sdk, kind) {
     }
 
     const results = [];
+    const keys = api.fitInstrument([{key: 60, channels, sampleRate: rate}], {method: 'sample'});
+    const bank = api.readPerformancePreset(api.performancePreset(keys));
+    const note = {key: 60, velocity: .76, id: 4};
+    for (const [sampleRate, file] of [[24000, bank], [44100, api.movementExample(0)],
+      [48000, api.movementExample(4)], [48000, api.movementExample(8)]]) {
+      const mapped = file.format === 'TXI1';
+      const plan = mapped ? api.prepareInstrument(file) : api.prepareMovement(file, sampleRate);
+      const native = mapped ? api.createInstrumentEngine(plan, sampleRate) : api.createMovementEngine(plan);
+      const ref = [new Float32Array(8093), new Float32Array(8093)];
+      native.on(note.key, note.velocity, note.id);
+      native.process(...ref);
+      const context = new OfflineAudioContext(2, ref[0].length, sampleRate);
+      const player = await api.createTexel(context, {plan, note});
+      try {
+        const audio = await context.startRendering();
+        let peak = 0, difference = 0;
+        for (const [ch, expected] of ref.entries()) {
+          const samples = audio.getChannelData(ch);
+          for (let i = 0; i < samples.length; i++) {
+            peak = Math.max(peak, Math.abs(samples[i]));
+            difference = Math.max(difference, Math.abs(samples[i] - expected[i]));
+          }
+        }
+        results.push({sampleRate, mode: file.name, peak, difference});
+      } finally {
+        player.dispose();
+      }
+    }
+    // A CDN-hosted builder resolves its worker beside the public module.
+    let applied;
+    const maker = api.connectMaker({onApply: file => { applied = file; return true; }});
+    try {
+      await maker.open({program: bank});
+      const root = document.querySelector('texel-maker').shadowRoot;
+      if (root.querySelector('#apply').disabled) throw Error(root.querySelector('#notice').textContent);
+      root.querySelector('#apply').click();
+      if (applied?.format !== 'TXI1' || root.querySelector('dialog').open) throw Error('Missing instrument.');
+    } finally {
+      maker.dispose();
+    }
     for (const [sampleRate, sound] of [[24000, api.presets[0]], [44100, restored], [48000, api.presets.find(p => p.mode === 'texture')],
       [48000, fitted], [44100, api.presets.find(p => p.mode === 'texture' && p.version === 2)]]) {
       const key = Math.round(sound.root), velocity = sampleRate === 24000 ? 1 : .8;

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
 import {createProcessor} from './engine.mjs'
+import {createInstrumentEngine} from './instrument-engine.mjs'
+import {createMovementEngine} from './movement-engine.mjs'
 
 class TexelProcessor extends AudioWorkletProcessor {
   constructor({processorOptions}) {
     super()
-    this.engine = createProcessor(processorOptions.state, sampleRate)
+    const {plan}=processorOptions
+    this.engine = plan?.format==='Texel motion 1' ? createMovementEngine(plan,sampleRate) :
+      plan ? createInstrumentEngine(plan,sampleRate) : createProcessor(processorOptions.state, sampleRate)
     this.closed = false
     this.revision = 0
     if (processorOptions.start) this.engine.on(...processorOptions.start)
@@ -17,8 +21,9 @@ class TexelProcessor extends AudioWorkletProcessor {
         this.port.close()
         return
       }
-      if (['on', 'off', 'reset', 'setPatch', 'set', 'bend', 'wheel', 'pressure', 'pedal'].includes(type)) {
-        if (!Array.isArray(args) || args.length > 3 || !Number.isSafeInteger(revision)) return
+      if (['on', 'off', 'reset', 'setPatch', 'set', 'bend', 'wheel', 'pressure', 'pedal', 'move', 'follow'].includes(type)) {
+        const limit=type==='on'&&plan?.format==='Texel plan 1'?4:3
+        if (!Array.isArray(args) || args.length > limit || !Number.isSafeInteger(revision)) return
         // The public port may also receive messages outside the player.
         // A rejected replacement leaves the running engine untouched.
         try { this.engine[type](...args) } catch { return }

@@ -93,7 +93,18 @@ writeFileSync('Chime.vstpreset', vstPreset(patch), {flag: 'wx'})
 
 Detailed patches require a TXL2 player. Use `compactPatch(patch)` for a TXL1 player. Conversion drops the detailed layer and effects. See [Texel](https://github.com/vaportown/texel) for editing curves, matching a mix across stems, and building the VST3 plug-in.
 
-For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the keyboard and waveform, and `texel-worker.js` for `fitAsync`, `fitWithPreview`, and `exportWav`. `fitWithPreview` returns the patch and a pair of level-matched stereo buffers. The music and voice players do not load Texel.
+For self-hosting, keep `texel.js` and `texel-worklet.js` together. Add `texel-editor.js` for the keyboard and waveform, and `texel-worker.js` for `connectMaker`, `fitAsync`, `fitWithPreview`, and `exportWav`. `fitWithPreview` returns the patch and a pair of level-matched stereo buffers. The music and voice players do not load Texel.
+
+Mount the [instrument builder](https://github.com/vaportown/texel#build-a-playable-instrument) on a page with a `<button id="build">Build instrument</button>`. Start from a gesture, map multiple notes, or compare fitted and sampled attacks. The builder prepares instruments locally.
+
+```js
+import {connectMaker, movementExample} from 'tunebuild/texel'
+
+const maker = connectMaker()
+document.querySelector('#build').onclick = () => maker.open({program: movementExample(0)})
+```
+
+Call `maker.dispose()` when removing the page. Save the editable file as JSON or call `performancePreset(file)` for a full VST3 preset. Texel 0.4.0 or later plays the full instrument. Hybrid and sampled instruments include recorded audio. A full preset can also include rendered layers.
 
 For a short impact, fit with `quality: 'detailed'`, select Hit, and check `canEditStrike(patch)`. Use `editStrike(patch, {hardness: 0})` for a soft mallet or `hardness: 1` for a hard stick. At `0.5` the original attack stays intact. Pass the fit and the edited patch to `strikePreview` to compare the source, fit, and edit at matched levels. Saving the patch keeps the sound. Reopening it starts a new comparison.
 

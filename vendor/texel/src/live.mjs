@@ -19,7 +19,7 @@ function worklet(context, url) {
 
 /** Call from a user gesture after resuming the audio context. */
 export async function createTexel(context, {
-  patch = presets[0], destination = context.destination, note,
+  patch = presets[0], destination = context.destination, note, plan,
   workletURL = new URL('./texel-worklet.js', import.meta.url), onIdle,
 } = {}) {
   function trigger(key, velocity = 1, id = -1) {
@@ -27,13 +27,17 @@ export async function createTexel(context, {
     if (!Number.isFinite(velocity) || velocity < 0 || velocity > 1) throw new RangeError('Use velocity from 0 to 1.')
     return [key, velocity, id]
   }
-  const state = encodePatch(patch)
+  const motion = plan?.format === 'Texel motion 1'
+  if (plan !== undefined && (motion ? plan.sampleRate !== context.sampleRate : plan?.format !== 'Texel plan 1')) {
+    throw new TypeError('Prepare an instrument for this audio context.')
+  }
+  const state = plan ? undefined : encodePatch(patch)
   // Offline rendering can finish before a MessagePort delivers the first
   // key. A note supplied at construction always starts at frame zero.
   const start = note === undefined ? undefined : trigger(note.key, note.velocity, note.id)
   await worklet(context, workletURL)
   const node = new AudioWorkletNode(context, 'texel-v2', {
-    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {state, start},
+    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {state, plan, start},
   })
   let closed = false, revision = 0
   function send(type, ...args) {
@@ -67,15 +71,34 @@ export async function createTexel(context, {
   return {
     node,
     ...expression(send),
-    on(key, velocity, id) { send('on', ...trigger(key, velocity, id)) },
+    on(key, velocity, id, repeat) {
+      const values=trigger(key,velocity,id)
+      if (repeat!==undefined && plan?.format==='Texel plan 1') {
+        if (!Number.isSafeInteger(repeat)||repeat<0) throw new RangeError('Choose a repeat.')
+        values.push(repeat)
+      }
+      send('on', ...values)
+    },
     off(key, id = -1) { keyId(key, id); send('off', key, id) },
     set(index, value) {
+      if (plan && (!motion || index >= 4)) throw new RangeError('Choose a movement control from 0 to 3.')
       if (!Number.isInteger(index) || index < 0 || index >= parameters.length || !Number.isFinite(value) || value < 0 || value > 1) {
         throw new RangeError('Use a parameter from 0 to ' + (parameters.length-1) + ' and a value from 0 to 1.')
       }
       send('set', index, value)
     },
-    setPatch(value) { send('setPatch', encodePatch(value)) },
+    setPatch(value) {
+      if (plan) throw new TypeError('Open a new player to change instruments.')
+      send('setPatch', encodePatch(value))
+    },
+    move(x,y) {
+      if (!motion || ![x,y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) throw new RangeError('Choose a movement position from 0 to 1.')
+      send('move',x,y)
+    },
+    follow() {
+      if (!motion) throw new TypeError('Choose a movement to follow its path.')
+      send('follow')
+    },
     stop() { send('reset') },
     dispose,
   }
@@ -83,7 +106,7 @@ export async function createTexel(context, {
 
 // One module worker per task. Termination cancels costly transforms
 // even inside their synchronous inner loops.
-function run(message, signal, workerURL = new URL('./texel-worker.js', import.meta.url), onProgress) {
+export function run(message, signal, workerURL = new URL('./texel-worker.js', import.meta.url), onProgress) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason)
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('Use a function for onProgress.')
@@ -114,7 +137,8 @@ function run(message, signal, workerURL = new URL('./texel-worker.js', import.me
       if (data.stage) {
         try { onProgress?.(data.stage) }
         catch (error) { finish(reject,error) }
-      } else if (data.patch || data.wav || data.preview) finish(resolve,data.patch ?? data.wav ?? data.preview)
+      } else if (data.result !== undefined) finish(resolve,data.result)
+      else if (data.patch || data.wav || data.preview) finish(resolve,data.patch ?? data.wav ?? data.preview)
       else finish(reject,new Error(data.error))
     }
     try {

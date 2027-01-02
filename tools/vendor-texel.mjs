@@ -16,9 +16,12 @@ const git = (...args) => execFileSync('git', ['--no-replace-objects', '-C', reso
 if (git('rev-parse', '--verify', ref + '^{commit}').toString().trim() !== ref) throw Error('Choose a commit.');
 // Preserve relative imports between the web components, synthesizer, and bank.
 const files = ['LICENSE', 'index.mjs', 'index.d.mts', 'web/editor.js', 'web/preview.mjs', 'web/wave.js',
-  ...['air', 'analysis', 'audition', 'choir', 'compare', 'design', 'detail', 'duet', 'dynamics',
+  ...['air', 'alternatives', 'analysis', 'attack-budget', 'audition', 'choir', 'compare', 'design', 'detail', 'duet', 'dynamics',
     'editor', 'engine', 'expression', 'fft', 'filterbank', 'fit', 'harmonics', 'layers',
-    'live', 'patch', 'plot', 'presets', 'project', 'residual', 'root', 'spectrum',
+    'grains', 'instrument-engine', 'instrument-file', 'instrument-plan', 'instrument-signal',
+    'live', 'maker', 'maker-face', 'maker-play', 'maker-trial', 'maker-view', 'maker-worker',
+    'movement', 'movement-bank', 'movement-engine', 'patch', 'performance', 'plot', 'presets',
+    'project', 'residual', 'resonance', 'root', 'spectrum',
     'strike', 'strikes', 'texture', 'tracks', 'train', 'unison', 'vocoder', 'wasm', 'wav'].map(s => 'src/' + s + '.mjs'),
   ...['drums', 'effects', 'ensembles', 'foley', 'index', 'keys', 'leads', 'machines',
     'pads', 'recipe', 'scenes'].map(s => 'src/bank/' + s + '.mjs'),
