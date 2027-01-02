@@ -240,6 +240,48 @@ async function checkTimeline(page,snapshot,initial) {
   assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
 }
 
+async function checkFractionalStart(page,snapshot,initial) {
+  const input={...initial,bars:5,bpm:126,tempos:[{tick:0,micros:475248}]};
+  const midi=Buffer.from(encodeMidi(input));
+  await page.setInputFiles('#midi-file',{name:'Tempo.mid',mimeType:'audio/midi',buffer:midi});
+  await page.waitForFunction(()=>tuneStudio.dirty() || document.getElementById('error').textContent);
+  assert.equal(await page.textContent('#error'),'');
+  const start=page.locator('#bpm');
+  assert.equal(await start.inputValue(),'126.25');
+  await page.click('#edit-timing');
+  assert.equal(await page.inputValue('#timing-bpm'),'126.25');
+  await page.click('#timing-apply');
+  await start.fill('24.493015');
+  await start.blur();
+  assert.equal(await start.inputValue(),'24.493015');
+  assert.ok(await start.evaluate(field=>field.checkValidity()));
+  assert.equal((await snapshot()).tempos[0].micros,2449678);
+  await checkLayout(page);
+  await page.click('#undo');
+  assert.equal(await start.inputValue(),'126.25');
+  await start.fill('126');
+  await start.blur();
+  // A trailing decimal point has the same numeric value as the current
+  // tempo. Repainting the input here would erase it before the next key.
+  await start.focus();
+  await start.selectText();
+  await start.pressSequentially('126.25');
+  await start.press('Enter');
+  assert.equal(await start.inputValue(),'126.25');
+  assert.deepEqual((await snapshot()).tempos,input.tempos);
+  const saved=await download(page,'#save');
+  await page.click('#confirm-copy');
+  await page.click('#new');
+  await page.setInputFiles('#project-file',{name:'Tempo.tune.json',mimeType:'application/json',buffer:saved});
+  await page.waitForFunction(()=>tuneStudio.snapshot().bars===5);
+  assert.equal(await start.inputValue(),'126.25');
+  assert.deepEqual((await snapshot()).tempos,input.tempos);
+  assert.equal((await download(page,'#midi')).readUIntBE(26,3),475248);
+  // Using 126.25 bpm in place of the MIDI clock loses one frame in five bars.
+  assert.equal((await download(page,'#wav')).length,44+419169*4);
+  assert.ok(await page.evaluate(p=>tuneStudio.load(p),initial));
+}
+
 async function checkTiming(page,snapshot,initial) {
   // Two isolated percussion clicks repeat one quarter note apart. Only
   // the tempo changes. The audio and WAV must double the spacing in bar 2.
@@ -444,6 +486,7 @@ async function studio(page,url,width) {
   assert.equal(initial.tracks[0].events[0].pitch,60);
   assert.equal(await page.locator('#instrument-choice option[value=texel]').count(),Number(texel));
   await checkTimeline(page,snapshot,initial);
+  await checkFractionalStart(page,snapshot,initial);
   await checkTiming(page,snapshot,initial);
   await checkRoll(page,snapshot,initial);
   await checkLayout(page);

@@ -7,6 +7,18 @@ const valid=(n,low,high)=>Number.isInteger(n)&&n>=low&&n<=high;
 export const microsFor=bpm=>Math.round(60e6/bpm);
 export const bpmFor=micros=>Math.round(60e6/micros);
 
+// The project header uses whole bpm. Editors need the shortest decimal
+// that writes back the same MIDI tempo, e.g. 126.25 for 475248 µs.
+export function editableBpm(micros) {
+  const bpm=60e6/micros;
+  for (let scale=1;scale<1e6;scale*=10) {
+    const value=Math.round(bpm*scale)/scale;
+    if (microsFor(value)===micros) return value;
+  }
+  // Even at 20 bpm, adjacent MIDI tempos differ by over 0.000006 bpm.
+  return Math.round(bpm*1e6)/1e6;
+}
+
 function readChanges(items,tempo,ppq) {
   if (!Array.isArray(items)||!items.length||items.length>MAX_CHANGES)
     throw TypeError('Use one to 8,192 entries in a timing map.');
@@ -146,10 +158,10 @@ export function timingMaps(project) {
 }
 
 export function changeTempo(project,bpm) {
-  if (!valid(bpm,MIN_BPM,MAX_BPM)) throw TypeError('Use a whole starting tempo from 20 to 400 bpm.');
-  const next={...project,bpm};
-  if (project.tempos) next.tempos=[{tick:0,micros:microsFor(bpm)},...project.tempos.slice(1)];
-  return next;
+  if (!Number.isFinite(bpm) || bpm<MIN_BPM || bpm>MAX_BPM)
+    throw TypeError('Use a starting tempo from 20 to 400 bpm.');
+  if (!project.tempos && Number.isInteger(bpm)) return {...project,bpm};
+  return editTiming(project,'tempos',0,{tick:0,micros:microsFor(bpm)});
 }
 
 // A signature edit redraws the ruler. Keep every event on its original

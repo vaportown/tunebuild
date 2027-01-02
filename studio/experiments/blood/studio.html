@@ -27,7 +27,7 @@ button.primary,button.primary:hover:enabled{background:var(--accent);color:#0a2b
 #transport{gap:14px;background:#1d2028;border:1px solid var(--line);border-radius:13px 13px 0 0;padding:17px 21px}
 #loop[aria-pressed=true]{color:var(--accent);background:#223a36}
 #clock{font:600 21px ui-monospace,monospace;letter-spacing:.06em;color:#dce0e9;min-width:60px;text-align:center}
-#bpm{font-variant-numeric:tabular-nums;width:74px;padding:0 8px;font-size:15px;font-weight:600}
+#bpm{font-variant-numeric:tabular-nums;width:116px;padding:0 8px;font-size:15px;font-weight:600}
 label,#storage,footer{color:var(--quiet);font-size:13px}label>select,label>input{color:var(--ink);font-size:14px}
 #play{min-width:88px}#play.playing{background:#f4c16b}
 #meter{height:26px;max-width:210px;min-width:56px;flex:1}
@@ -73,9 +73,13 @@ main{padding:10px 6px}header{padding:2px 5px 10px}#identity{width:100%}#title{fl
 #arrange{padding:9px 6px;gap:8px}
 #arrange button{padding:0 9px}
 #ribbon button{min-width:88px}
-#edit{margin-left:0}#bpm{width:56px;padding:0 4px}label{gap:5px}#transport label{margin-left:auto}
+#bpm{width:108px;padding:0 4px}label{gap:5px}#transport label{margin-left:auto}
 #instrument:before{height:23px}#files,footer{padding:5px}#storage{font-size:12px}
 #patches{width:100%}#bank{max-width:150px}
+}
+@media(max-width:400px){
+#transport .row{gap:6px}#clock{order:1}#edit{order:2}
+#bpm{width:86px;font-size:13px;appearance:textfield}#bpm::-webkit-inner-spin-button{appearance:none}
 }
 /* Match the score's pitch rows and instrument colors inside an offline document. */
 main{max-width:1360px}header{padding-bottom:12px}
@@ -168,7 +172,7 @@ background:color-mix(in srgb,var(--tone) 13%,#191c24);color:var(--tone);font-siz
 <button id="confirm-copy">I saved a copy</button></section>
 <section id="transport">
 <div class="row"><button class="primary" id="play" disabled>▶ Play</button><button id="loop" aria-pressed="true">Loop</button></div>
-<span id="clock">1.01</span><label title="Starting tempo">Start<input id="bpm" type="number" min="20" max="400" step="1" value="120" aria-label="Starting tempo">bpm</label>
+<span id="clock">1.01</span><label title="Starting tempo">Start<input id="bpm" type="number" inputmode="decimal" min="20" max="400" step="any" value="120" aria-label="Starting tempo">bpm</label>
 <canvas id="meter" width="440" height="52"></canvas>
 <div class="row" id="edit"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="audition" disabled>Audition</button></div>
 </section>

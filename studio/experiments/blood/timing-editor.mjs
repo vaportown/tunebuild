@@ -1,8 +1,7 @@
-import {editTiming,microsFor,timingMaps} from './project/clock.mjs';
+import {editableBpm,editTiming,microsFor,timingMaps} from './project/clock.mjs';
 
 export const signature=m=>m.numerator+'/'+m.denominator;
-const bpm=(micros,precision=2)=>Number((60e6/micros).toFixed(precision));
-export const tempoLabel=item=>bpm(item.micros)+' bpm';
+export const tempoLabel=item=>editableBpm(item.micros)+' bpm';
 
 export function timingEditor({get,state,commit,jump}) {
   const dialog=get('timing-editor'),form=get('timing-form'),kind=get('timing-kind');
@@ -19,7 +18,7 @@ export function timingEditor({get,state,commit,jump}) {
     tick.readOnly=index===0;
     get('timing-speed').hidden=speed.disabled=!tempo;
     get('timing-meter').hidden=top.disabled=bottom.disabled=tempo;
-    if (tempo) speed.value=bpm(item.micros,6);
+    if (tempo) speed.value=editableBpm(item.micros);
     else {
       top.value=item.numerator;
       bottom.value=item.denominator;

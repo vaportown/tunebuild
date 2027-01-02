@@ -4,7 +4,7 @@ import {createProject,encodeMidi,history,parseProject,serializeProject,validateP
 import {asRoll,rollTrack} from './roll.mjs';
 import {editBar} from './arrangement.mjs';
 import {importMidi} from './midi-import.mjs';
-import {clock,changeTempo,editTiming,MAX_TICKS} from './clock.mjs';
+import {clock,changeTempo,editableBpm,editTiming,MAX_TICKS,microsFor} from './clock.mjs';
 import {editPattern,pattern,stepGate,stepSelection} from '../pattern.mjs';
 
 const meter=(tick,numerator,denominator)=>({tick,numerator,denominator});
@@ -43,6 +43,37 @@ test('tempo and meter bytes survive an independent MIDI fixture, project, and co
   assert.deepEqual(clock(parsed).bars.map(b=>b.start),[0,1440]);
   assert.equal(clock(parsed).ticks,3120);
   assert.equal(clock(parsed).seconds,(481*500000+959*500001+1680*1000000)/480e6);
+});
+
+test('every MIDI tempo from 20 to 400 bpm survives display and re-entry',()=>{
+  for (let micros=150000;micros<=3000000;micros++)
+    assert.equal(microsFor(editableBpm(micros)),micros);
+});
+
+test('restoring a fractional start keeps a marker after 128 bars on the MIDI clock',()=>{
+  // Replacing 475248 µs with the rounded 126 bpm would add 482.304 ms.
+  const {project}=importMidi(format0([0,255,81,3,7,64,112,143,128,0,255,6,4,76,111,111,112]));
+  const restored=changeTempo(changeTempo(project,126),126.25);
+  const saved=parseProject(serializeProject(restored));
+  assert.deepEqual(saved,project);
+  const exported=importMidi(encodeMidi(saved)).project;
+  assert.deepEqual(exported.tempos,[tempo(0,475248)]);
+  assert.equal(exported.sections[0].tick,245760);
+  assert.equal(clock(exported).secondsAt(245760),243.326976);
+});
+
+test('fractional start edits keep the later changes and the integer project header',()=>{
+  const p=base();
+  assert.equal(changeTempo(p,137).tempos,undefined);
+  const first=changeTempo(p,126.25);
+  assert.equal(first.bpm,126);
+  assert.deepEqual(first.tempos,[tempo(0,475248)]);
+  const later=editTiming(first,'tempos',-1,tempo(1920,500001));
+  const edited=changeTempo(later,98.75);
+  assert.deepEqual(edited.tempos,[tempo(0,607595),tempo(1920,500001)]);
+  assert.deepEqual(parseProject(serializeProject(edited)),edited);
+  for (const bpm of ['126.25',NaN,Infinity,19.99,400.01])
+    assert.throws(()=>changeTempo(first,bpm),/tempo/);
 });
 
 test('MIDI defaults, fractional tempos, pickups, and duplicate events keep source ticks',()=>{
