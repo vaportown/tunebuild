@@ -158,6 +158,32 @@ test('a seek cannot revive a stolen voice after the shorter competing notes have
   compareThirdBar(bankSong(file,events),texel,false);
 });
 
+test('a later pedal change cannot latch an earlier key-up rounded to the same frame',{skip:!moduleName},async()=>{
+  const texel=await getTexel(),file=texel.movementExample(4);
+  for (const offset of [0,1]) {
+    const controls=[{tick:32768+offset,controller:64,value:127},{tick:327670,controller:64,value:0}];
+    const p={...bankSong(file,[note(0,32768,60,112)],controls),ppq:32767};
+    assert.equal(frameAt(p,32768),frameAt(p,32769));
+    const [,,continuous]=renderBlocks(p,{texel});
+    const seek=renderBlocks(p,{texel,startTick:8*p.ppq}).next().value;
+    assert.equal(playing(continuous.left),offset===0);
+    assert.deepEqual(seek.left,continuous.left);
+  }
+});
+
+test('a later pedal change cannot lengthen a note shorter than one frame',{skip:!moduleName},async()=>{
+  const texel=await getTexel(),file=texel.movementExample(4);
+  for (const offset of [0,1]) {
+    const controls=[{tick:1+offset,controller:64,value:127},{tick:1310680,controller:64,value:0}];
+    const p={...bankSong(file,[note(0,1,60,112)],controls),ppq:32767,bpm:400,bars:12};
+    assert.equal(frameAt(p,2),0);
+    const [,,,,,,continuous]=renderBlocks(p,{texel});
+    const seek=renderBlocks(p,{texel,startTick:24*p.ppq}).next().value;
+    assert.equal(playing(continuous.left),offset===0);
+    assert.deepEqual(seek.left,continuous.left);
+  }
+});
+
 test('the builder compares the loop or visible bar, including held keys, for at most 12 seconds',()=>{
   const p={...project('epiano',[note(345,45)],12),ppq:120,bpm:120,
     meters:[{tick:0,numerator:3,denominator:4},{tick:540,numerator:5,denominator:8}],

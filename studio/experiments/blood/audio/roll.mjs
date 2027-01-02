@@ -43,9 +43,10 @@ function performance(frame,ticks,track,soloEvent) {
     while (curve[change+1]?.at<=at) change++;
     const point=curve[change];
     const phase=point.phase+(at-point.at)*point.ratio;
-    const keyUp=event.start+event.duration;
-    const up=Math.max(at+1,frame(keyUp)),end=Math.max(up,frame(release(keyUp)));
-    notes.push({id,key,repeat,at,up,end,velocity:event.velocity,shift:point.shift,phase,change});
+    const upTick=event.start+event.duration,endTick=release(upTick);
+    const up=frame(upTick),end=Math.max(at+1,frame(endTick));
+    notes.push({id,key,repeat,at,up,end,tick:event.start,upTick,endTick,
+      velocity:event.velocity,shift:point.shift,phase,change});
   }
   return {notes,curve,changes:controls.map(c=>({...c,at:frame(c.tick)}))};
 }
@@ -167,14 +168,15 @@ function texelVoice(track,notes,changes,texel,from) {
       const note=notes[i];
       // An engine with a damper prioritizes held keys over latched notes.
       // Only engines without a damper need deferred key-up events.
-      const up=engine.pedal?note.up:note.end;
-      timeline.push({at:note.at,order:2,note},{at:up,order:1,note});
+      const up=engine.pedal?{at:note.up,tick:note.upTick}:{at:note.end,tick:note.endTick};
+      timeline.push({at:note.at,tick:note.tick,order:2,note},{...up,order:1,note});
     }
     for (const change of changes) {
       if ([1,64,BEND,121].includes(change.controller)) timeline.push({...change,order:0});
     }
-    // Apply the pedal before key-up and release before the next attack.
-    timeline.sort((a,b)=>a.at-b.at || a.order-b.order);
+    // Several ticks can share a sample. Only at the same tick should
+    // the pedal precede key-up and a release precede the next attack.
+    timeline.sort((a,b)=>a.at-b.at || a.tick-b.tick || a.order-b.order);
   }
   function process(start,end,left,right) {
     let at=start;
