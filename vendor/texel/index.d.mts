@@ -103,6 +103,15 @@ export function fitAsync(channels: readonly Float32Array[], sampleRate: number,
   options?: FitOptions & WorkerOptions & {quality?: 'compact'}): Promise<CompactPatch>
 export function fitAsync(channels: readonly Float32Array[], sampleRate: number,
   options?: FitOptions & WorkerOptions): Promise<Patch>
+export interface StrikeOptions {
+  /** Soft mallet at 0, captured attack at 0.5, hard stick at 1. */
+  hardness?: number
+  /** Added damping of the ringing body, from 0 to 1. */
+  damping?: number
+}
+export function canEditStrike(patch: Patch): boolean
+export function editStrike(patch: Patch, options?: StrikeOptions): DetailedPatch
+export function strikePreview<P extends Patch>(preview: FitPreview<P>, patch: Patch): FitPreview<P> & {edited: Stereo}
 export interface FitPreview<P extends Patch = Patch> {
   patch: P
   sampleRate: number

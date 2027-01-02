@@ -208,7 +208,14 @@ export function plan(line, lead = 0.2) {
   for (const row of line) {
     if (!Array.isArray(row) || (row.length !== 3 && row.length !== 4))
       throw Error("Expected [MIDI, seconds, IPA]");
-    const [pitch, dur, text, speech] = row;
+    const [pitch, dur, value, speech] = row;
+    // A timed syllable keeps the pitch row and the vowel on separate clocks.
+    const timed = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    const text = timed ? timed.ipa : value;
+    if (timed && (spoken || pitch === null || text === "-" ||
+      ![timed.earlyMs, timed.delayMs].every(x => Number.isInteger(x) && x >= 0 && x <= 90))) {
+      throw Error("Check the sung syllable timing.");
+    }
     if (!Number.isFinite(dur) || dur <= 0 || t + dur > lead + 600.00001)
       throw Error("Invalid duration or score over ten minutes");
     if (pitch === null && text === "" && row.length === 3) {
@@ -261,6 +268,14 @@ export function plan(line, lead = 0.2) {
       )
         throw Error("Speech boundaries disagree with IPA");
       g.pre = spoken ? 0 : Math.min(0.18, total(g.onset));
+      if (timed) {
+        // Leave room for a voiced nucleus on a short note. A delayed
+        // vowel extends its initial consonant without changing pitch.
+        const delay = Math.min(dur * 0.35, timed.delayMs / 1000);
+        if (g.onset.length) g.pre = Math.min(g.pre + timed.earlyMs / 1000, 0.2) + delay;
+        g.start += delay;
+        g.final -= delay;
+      }
       if (spoken) g.speech = speech;
       groups.push(g);
       last = g;

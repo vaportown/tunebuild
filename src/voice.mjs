@@ -28,6 +28,27 @@ export async function planEnglish(text, {seconds, weights, ...options} = {}) {
 /** Plan a sung line, such as `@76 F4:1.5 si G4:.5 - F4 lent D4:3 night`. */
 export const planSong = (score, options) => ({line: parseScore(score, options), guesses: []});
 
+/** Adjust individual sung syllables. Indices skip rests and held vowels. */
+export function timeSyllables(line, edits) {
+  const score = plan(line, lead);
+  if (score.notes[0].speech) throw Error('Choose a sung line to edit consonants.');
+  if (!Array.isArray(edits) || edits.length > line.length) throw Error('Check the syllable edits.');
+  // Two notes may share an input tuple and still need different offsets.
+  const next = line.map(row => structuredClone(row));
+  const rows = next.filter(([key,,text]) => key !== null && text !== '-');
+  const seen = new Set();
+  for (const {index, earlyMs = 0, delayMs = 0} of edits) {
+    if (!Number.isInteger(index) || index < 0 || index >= rows.length || seen.has(index) ||
+        ![earlyMs, delayMs].every(x => Number.isInteger(x) && x >= 0 && x <= 90))
+      throw Error('Choose a syllable once and use whole milliseconds from 0 to 90.');
+    seen.add(index);
+    const row = rows[index];
+    const ipa = typeof row[2] === 'string' ? row[2] : row[2].ipa;
+    row[2] = earlyMs || delayMs ? {ipa, earlyMs, delayMs} : ipa;
+  }
+  return next;
+}
+
 // Lips close for these, and round for those. Everything else follows the
 // first two resonances, which are the jaw and the tongue.
 const closed = new Set(['p', 'b', 'm']), rounded = new Set(['w', 'u', 'ʊ', 'o', 'ɔ']);

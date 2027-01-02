@@ -2,6 +2,7 @@
 import {defaults, modes, parameters, validatePatch} from './patch.mjs'
 import {catalog, presets} from './presets.mjs'
 import {createTexel} from './live.mjs'
+import {strikeDetail} from './strike.mjs'
 
 /** Bind a texel-editor to a lazy Web Audio instrument. The host owns its
  * AudioContext. stop() cancels any key waiting for audio permission too. */
@@ -9,10 +10,12 @@ export function connectEditor(editor, {context, destination, workletURL, onChang
   if (!editor?.update) throw new TypeError('Load the Texel editor script first.')
   let current = {...presets[0]}, selected = 0, playing = -1, preview = -1
   let audio = context, player, pending, opening, generation = 0, detached = false
+  let source = 0, captured = '', hardness = .5, damping = 0
   function display() {
     editor.update({
       name: current.name, root: current.root, duration: current.duration, factory: selected,
       playing:preview, catalog, envelope: current.model.envelope, detail: current.detail ?? '',
+      source, captured, hardness, damping,
       values: parameters.map(k => k === 'mode' ? modes.indexOf(current.mode) / 2 : current[k] ?? defaults[k]),
     })
     onChange?.({patch: {...current}, playing, factory: selected})
@@ -41,6 +44,10 @@ export function connectEditor(editor, {context, destination, workletURL, onChang
     for (const v of Object.values(validated.model)) if (Array.isArray(v)) Object.freeze(v)
     Object.freeze(validated.model)
     stop()
+    source++
+    captured = validated.detail ?? ''
+    hardness = .5
+    damping = 0
     current = validated
     selected = index
     player?.setPatch(current)
@@ -90,11 +97,25 @@ export function connectEditor(editor, {context, destination, workletURL, onChang
       if (token === generation) fail(error)
     }
   }
-  function handle({detail: [code, v, phase]}) {
+  function handle({detail: [code, v, phase, loss, origin]}) {
     // A key press carries velocity in the gesture slot.
     if (code === 9 ? !Number.isFinite(phase) || phase <= 0 || phase > 1 : phase !== 1) return
     if (!Number.isInteger(code) || code < 0 || !Number.isFinite(v)) return
-    // Keep the three original editor messages separate from automation.
+    if (code === 11) {
+      if (origin !== source || current.mode !== 'hit' || !captured ||
+          !Number.isFinite(loss) || loss < 0 || loss > 1 || v < 0 || v > 1) return
+      // Derive each edit from the saved curves, never a quantized prior edit.
+      let detail
+      try { detail = strikeDetail(captured,current.duration,{hardness:v,damping:loss}) }
+      catch { return }
+      stop()
+      hardness = v
+      damping = loss
+      current = {...current,detail}
+      player?.setPatch(current)
+      return display()
+    }
+    // Keep the original editor messages separate from automation.
     const id = code >= 16 ? code - 8 : code
     if (code >= 8 && code < 16) {
       if (!Number.isInteger(v) || v < 0 || v > 127 || code > 10 ||
